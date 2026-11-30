@@ -7,7 +7,7 @@
 开始编码前先明确用户入口、目标用户、权限边界、成功/失败状态和数据来源。界面修改至少覆盖桌面、宽屏、移动端、浅色、深色和减少动态效果模式，并优先复用 `apps/web/src/components/ui` 中的 shadcn/ui 组件。
 
 - 新功能应进入已有导航、设置或业务流程，不创建无法发现的孤立入口。
-- `imyemaildefault`、`imyemailcloud`、`imyemail-cloud-sy`、`imyemail-vbena` 与 `imyemail-cloud-byte` 共用业务组件和 API，只通过模板变量与受控布局规则形成视觉差异。
+- `imyemaildefault`、`imyemailcloud`、`imyemail-cloud-sy`、`imyemail-vbena`、`imyemail-cloud-byte` 与 `cf-cloud` 共用业务组件和 API，只通过模板变量与受控布局规则形成视觉差异。
 - 模板不得修改认证、授权、数据请求或业务状态；模板值必须继续由后端白名单校验。
 - 宽屏页面应使用可用空间，阅读内容再在内部设置合理行宽，避免用固定外框制造大面积无效留白。
 - 错误、空状态、加载、禁用、权限不足和网络失败必须有明确反馈。
@@ -82,7 +82,7 @@ Dockerfile 和五组 Compose 校验命令以 CI 中的 `Validate Dockerfiles`、
 | 场景 | 最低检查项 |
 | --- | --- |
 | 视口 | 375、768、1440、2560 CSS 像素宽度 |
-| 模板 | `imyemaildefault`、`imyemailcloud`、`imyemail-cloud-sy`、`imyemail-vbena`、`imyemail-cloud-byte` |
+| 模板 | `imyemaildefault`、`imyemailcloud`、`imyemail-cloud-sy`、`imyemail-vbena`、`imyemail-cloud-byte`、`cf-cloud` |
 | 主题 | 浅色、深色、系统减少动态效果 |
 | 状态 | 加载、空数据、长文本、错误、权限受限 |
 | 浏览器 | 当前 Chrome/Edge、Safari 或 Firefox 中至少两种引擎 |
@@ -92,6 +92,7 @@ Dockerfile 和五组 Compose 校验命令以 CI 中的 `Validate Dockerfiles`、
 1. 在收件箱点击垃圾桶，确认邮件出现在“已删除”，附件仍可读取。
 2. 在“已删除”中勾选多封，点击垃圾桶，核对确认框中的数量。取消后邮件仍在，再次确认后仅所选邮件消失。
 3. 让一封邮件的删除请求失败，核对列表和文件夹计数是否刷新。重试应只提交失败的邮件。单封快捷按钮也应经过彻底删除确认。
+4. 从阅读页将一封测试邮件移入“已删除”，随即在回收站重新打开它。确认工具栏立即提供“彻底删除”，取消后保留邮件，再次确认后返回空列表。
 
 发布前还应验证 Shell/HTML/JSON/YAML 语法、Docker 构建上下文、镜像健康检查、Manager 版本输出和正式 CDN 构建可复现性。
 
