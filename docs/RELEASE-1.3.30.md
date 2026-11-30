@@ -6,10 +6,11 @@
 
 | 范围 | 检查内容 |
 | --- | --- |
-| Web | shadcn/ui、模板、三语、编辑器安全及类型检查。两个固定 CDN 地址的独立构建逐字节核对 12 项资产。 |
+| Web | shadcn/ui、模板、三语、编辑器安全及类型检查。使用固定 CDN 地址执行两次独立构建，与本机 Linux Web 镜像中的 12 个文件逐字节一致。 |
 | 浏览器 | Chrome、Firefox 在 375、390、768、1440 和 2560 CSS 像素下检查登录、邮箱切换、阅读与 AI 助手，覆盖浅深色、三语和旧模板。配置读写使用隔离 Go API，模型获取、连接测试和生成使用模拟响应。 |
 | API 与管理器 | Go 全量测试、vet、模块校验、构建及登录、AI、移动和回收站竞态测试。Rust API 7 项、Manager 21 项测试及 fmt、Clippy。Manager 本机构建输出 `imyemail 1.3.30`。 |
-| 部署 | 九份 Dockerfile、五组 Compose 配置、安装脚本与 Pages 三语检查。隔离容器的邮件协议回归使用合成邮件和独立数据卷。 |
+| 部署 | 九份 Dockerfile、五组 Compose 配置、安装脚本与 Pages 三语检查。本机 arm64 构建九个候选镜像，Go API 与 Rust 代理的拆分部署均通过 SMTP、IMAPS、附件及回收站回归。 |
+| 升级回滚 | 使用独立数据卷从正式 v1.3.29 升级到候选版、回滚并再次升级。Dovecot 上游自测、SMTP TLS 25/465/587、IMAPS、POP3S、错误凭据拒绝及 Maildir 线程索引检查均通过。 |
 
 ## 安全审计
 
@@ -17,7 +18,20 @@
 
 AI 提问沿用本地邮件读取权限与归属检查，外部邮件还需验证 IMAP 账号归属。写信和拟回复要求发送权限。生成只处理当前邮件或草稿，响应按文本展示。设置查看接口只返回密钥是否已设置，获取模型、测试连接和保存均需要 `admin.settings.update`。现有公网 HTTPS 连接约束、无跳转和限流规则继续适用。[AI 数据边界](ARCHITECTURE.md#ai-邮件辅助)
 
-pnpm 与两份 Cargo 锁文件的审计未报告漏洞。govulncheck 未报告受影响的调用路径。
+pnpm 与两份 Cargo 锁文件的审计未报告漏洞。govulncheck 未报告受影响的调用路径。Trivy 扫描待发布源码及 Web 静态文件，未检出凭据。
+
+本机 arm64 镜像使用 Trivy 0.76.2 和 2026-11-30 01:09 UTC 漏洞库扫描。High/Critical 包含尚无发行版补丁的条目，公告集合与上一版相同。
+
+| 镜像 | 包记录 | 不同公告 | 扫描器列有修复版本 |
+| --- | ---: | ---: | ---: |
+| All-in-one | 105 | 43 | 0 |
+| Go API、Rust API（各自） | 56 | 15 | 0 |
+| Postfix | 65 | 24 | 0 |
+| Dovecot | 52 | 13 | 0 |
+| Rspamd | 66 | 22 | 0 |
+| Web、Gateway、Operator、Watchtower（各自） | 0 | 0 | 0 |
+
+本版沿用现有邮件协议与日志配置。默认日志走本地输入与 Unix Socket，未启用远程 DTLS 或 `mmanon`，Web 未启用 HTTP/3。其余组件公告、默认路径影响及自定义配置约束见 [v1.3.29 容器审计](RELEASE-1.3.29.md#安全审计) 和 [逐类复核](RELEASE-1.3.28.md#依赖和容器审计)。
 
 ## 升级与回滚
 
