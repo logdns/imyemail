@@ -71,7 +71,7 @@ sudo imyemail rollback
 
 ### cf-cloud 界面模板
 
-首次部署可设置 `IMYEMAIL_UI_TEMPLATE=cf-cloud`。已有站点在“系统设置 → 界面模板”选择并保存，数据库中的设置优先。回滚到 v1.3.28 或更早版本前，先保存该版本支持的模板。切换模板无需迁移 SQLite 或 Maildir。
+首次部署可设置 `IMYEMAIL_UI_TEMPLATE=cf-cloud`。已有站点在“系统设置 → 界面模板”选择并保存，数据库中的设置优先。回滚到 v1.3.28 或更早版本前，先保存该版本支持的模板。切换模板无需迁移 SQLite 或 Maildir。镜像审计和隔离升级、回滚结果见 [v1.3.29 发布验证](RELEASE-1.3.29.md)。
 
 ### v1.3.28 邮件服务升级、回收站与回滚
 
