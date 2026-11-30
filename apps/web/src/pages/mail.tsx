@@ -12,7 +12,7 @@ import TextAlign from "@tiptap/extension-text-align"
 import Placeholder from "@tiptap/extension-placeholder"
 import { BackgroundColor, Color, FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style"
 import { useNavigate } from "react-router-dom"
-import { AlignCenter, AlignLeft, AlignRight, Archive, ArrowLeft, Ban, Bell, Bold, Calendar, Check, ChevronDown, Clock3, Code2, Copy, Download, Ellipsis, Eraser, Eye, FileText, Folder, Forward, Highlighter, History, Image, Inbox, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, LogOut, Mail, MailCheck, MailQuestion, Moon, PanelLeftOpen, Paperclip, PencilLine, Plus, Quote, Redo2, RefreshCcw, Reply, RotateCcw, Search, Send, Settings, ShieldCheck, Signature, SlidersHorizontal, Smile, Star, Strikethrough, Sun, Tag, Trash2, Type, Underline, Undo2, Upload, UserRoundCog, X } from "lucide-react"
+import { AlignCenter, AlignLeft, AlignRight, Archive, ArrowLeft, Ban, Bell, Bold, Calendar, Contact, Menu, Check, ChevronDown, Clock3, Code2, Copy, Download, Ellipsis, Eraser, Eye, FileText, Folder, Forward, Highlighter, History, Image, Inbox, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, LogOut, Mail, MailCheck, MailQuestion, Moon, PanelLeftOpen, Paperclip, PencilLine, Plus, Quote, Redo2, RefreshCcw, Reply, RotateCcw, Search, Send, Settings, ShieldCheck, Signature, SlidersHorizontal, Smile, Star, Strikethrough, Sun, Tag, Trash2, Type, Underline, Undo2, Upload, UserRoundCog, X } from "lucide-react"
 import { api, ExternalImapAccount, ExternalImapFolder, ListResponse, Mailbox, MailFolder, MailLabel, MailMessage, MailSearchParams, SendPayload, DraftPayload, ScheduledSend, SendQueueItem, SendQueueAuditEvent, SendQueueStatus, PermissionLimits } from "@/lib/api"
 import { cn, decodeMimeHeader, formatBytes, formatDate, formatDateTime, generateLabelColor } from "@/lib/utils"
 import { applyTheme, getInitialTheme } from "@/lib/theme"
@@ -127,7 +127,6 @@ export function MailPage() {
   const [compactSelectedIds, setCompactSelectedIds] = React.useState<string[]>([])
   const [composeOpen, setComposeOpen] = React.useState(false)
   const [composeDraft, setComposeDraft] = React.useState<ComposeDraft | undefined>()
-  const sidebarCollapsed = false
   const [mailFilter, setMailFilter] = React.useState<MailFilter>("all")
   const [selectedMailboxId, setSelectedMailboxId] = React.useState(() => {
     if (localStorage.getItem("imyemail:selected-mailbox-version") !== mailboxSelectionStorageVersion) return "all"
@@ -182,6 +181,9 @@ export function MailPage() {
   const canManageSignatures = hasPermission(user, "mail.signatures.manage")
   const canViewUnknownMail = user?.role === "admin"
   const publicSettings = useQuery({ queryKey: ["public-settings"], queryFn: api.publicSettings })
+  const cfCloud = publicSettings.data?.uiTemplate === "cf-cloud"
+  const [cfNavCollapsed, setCfNavCollapsed] = React.useState(false)
+  const sidebarCollapsed = cfCloud && cfNavCollapsed && !isMobile
   const externalImapEnabled = publicSettings.data?.externalImapEnabled ?? false
 
   const mailboxList = useQuery({ queryKey: ["mailboxes", "mine"], queryFn: api.myMailboxes, enabled: canAccessMail })
@@ -405,8 +407,14 @@ export function MailPage() {
     },
     onSettled: () => { qc.invalidateQueries({ queryKey: ["labels"] }); qc.invalidateQueries({ queryKey: ["messages"] }) },
   })
+  async function moveLocalMessage(id: string, targetFolder: string) {
+    const result = await api.move(id, targetFolder)
+    // The folder in a cached reader determines whether its delete button is permanent.
+    qc.removeQueries({ queryKey: ["message", id], predicate: (query) => query.queryKey[2] !== "external" })
+    return result
+  }
   const del = useMutation({
-    mutationFn: (message: MailMessage) => message.folder === "Trash" ? api.delete(message.id) : api.move(message.id, "Trash"),
+    mutationFn: (message: MailMessage) => message.folder === "Trash" ? api.delete(message.id) : moveLocalMessage(message.id, "Trash"),
     onSuccess: async (_, message) => {
       setSelectedId((id) => id === message.id ? null : id)
       setCompactSelectedIds((ids) => ids.filter((id) => id !== message.id))
@@ -416,7 +424,7 @@ export function MailPage() {
     },
     onError: (error) => toast({ title: "删除失败", description: error.message }),
   })
-  const move = useMutation({ mutationFn: ({ id, folder }: { id: string; folder: string }) => api.move(id, folder), onSuccess: async () => { setSelectedId(null); await qc.invalidateQueries({ queryKey: ["messages"] }); await qc.invalidateQueries({ queryKey: ["folders"] }); await qc.invalidateQueries({ queryKey: ["mailboxes"] }); await qc.invalidateQueries({ queryKey: ["mail-stats"] }); await qc.invalidateQueries({ queryKey: ["labels"] }); toast({ title: "已移动" }) } })
+  const move = useMutation({ mutationFn: ({ id, folder }: { id: string; folder: string }) => moveLocalMessage(id, folder), onSuccess: async () => { setSelectedId(null); await qc.invalidateQueries({ queryKey: ["messages"] }); await qc.invalidateQueries({ queryKey: ["folders"] }); await qc.invalidateQueries({ queryKey: ["mailboxes"] }); await qc.invalidateQueries({ queryKey: ["mail-stats"] }); await qc.invalidateQueries({ queryKey: ["labels"] }); toast({ title: "已移动" }) } })
   const cancelScheduledSend = useMutation({
     mutationFn: (item: ScheduledSend) => api.cancelScheduledSend(item.id),
     onMutate: (item) => setCancelingScheduledId(item.id),
@@ -749,7 +757,7 @@ export function MailPage() {
         }
       } else {
         const target = action === "archive" ? "Archive" : action === "inbox" ? "Inbox" : action === "trash" ? "Trash" : "Spam"
-        await Promise.all(ids.map((id) => api.move(id, target)))
+        await Promise.all(ids.map((id) => moveLocalMessage(id, target)))
       }
       if (selectedId && ids.includes(selectedId)) setSelectedId(null)
       setCompactSelectedIds([])
@@ -768,7 +776,7 @@ export function MailPage() {
     if (ids.length === 0) return
     setBulkPending(true)
     try {
-      await Promise.all(ids.map((id) => api.move(id, folderName)))
+      await Promise.all(ids.map((id) => moveLocalMessage(id, folderName)))
       if (selectedId && ids.includes(selectedId)) setSelectedId(null)
       setCompactSelectedIds([])
       await refreshMailData()
@@ -1199,8 +1207,53 @@ export function MailPage() {
     updateAdvancedSearch({ ...advancedSearch, ...parsed.search })
     setAdvancedSearchOpen(false)
   }
+  const accountControls = (
+    <div className="mail-account-strip">
+      <AccountHeader
+        collapsed={false}
+        name={me.data?.user.displayName || selectedMailbox?.address || "imyemail"}
+        email={me.data?.user.email || selectedMailbox?.address}
+        darkMode={darkMode}
+        onToggleTheme={() => setDarkMode((value) => !value)}
+        language={language}
+        onLanguageChange={setLanguage}
+        onSettings={openSettings}
+        onSwitchAccount={logout}
+        onLogout={logout}
+      />
+    </div>
+  )
+  const mailboxControls = (
+    <div className={cn("mt-2 gap-1.5", sidebarCollapsed ? "flex justify-center" : "grid grid-cols-[minmax(0,1fr)_2rem]")}>
+      <MailboxSwitcher
+        collapsed={sidebarCollapsed}
+        mailboxes={mailboxList.data?.items || []}
+        selectedMailboxId={selectedMailboxId}
+        selectedMailbox={selectedMailbox}
+        fallbackAddress={selectedMailbox?.address || me.data?.user.email || ""}
+        unreadCount={mailboxUnreadCount}
+        onSelect={switchMailbox}
+      />
+      {!sidebarCollapsed && (
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className={cn("h-8 w-8 shrink-0 rounded-md bg-background shadow-none hover:bg-background", isAllMailboxSelected && "invisible pointer-events-none")}
+          onClick={copyCurrentMailbox}
+          disabled={!selectedMailbox || isAllMailboxSelected}
+          aria-label="复制邮箱地址"
+          aria-hidden={isAllMailboxSelected}
+          tabIndex={isAllMailboxSelected ? -1 : 0}
+          title="复制邮箱地址"
+        >
+          <Copy className="h-3.5 w-3.5" />
+        </Button>
+      )}
+    </div>
+  )
   const sidebarContent = (
-    <Sidebar collapsible="none" className="h-full w-full border-r border-border bg-sidebar text-sidebar-foreground">
+    <Sidebar collapsible="none" className="mail-sidebar h-full w-full border-r border-border bg-sidebar text-sidebar-foreground">
       <SidebarHeader className={cn("pb-2 pt-3", sidebarCollapsed ? "px-2" : "px-3")}>
         {!sidebarCollapsed && ["imyemail-vbena", "imyemail-cloud-byte"].includes(publicSettings.data?.uiTemplate || "") && (
           <div className="mail-template-brand vbena-mail-brand">
@@ -1211,54 +1264,15 @@ export function MailPage() {
             </span>
           </div>
         )}
-        <div className="mail-account-strip">
-          <AccountHeader
-            collapsed={sidebarCollapsed}
-            name={me.data?.user.displayName || selectedMailbox?.address || "imyemail"}
-            email={me.data?.user.email || selectedMailbox?.address}
-            darkMode={darkMode}
-            onToggleTheme={() => setDarkMode((value) => !value)}
-            language={language}
-            onLanguageChange={setLanguage}
-            onSettings={openSettings}
-            onSwitchAccount={logout}
-            onLogout={logout}
-          />
-        </div>
-        {!sidebarCollapsed && me.data?.user.role === "admin" && (
+        {!cfCloud && accountControls}
+        {!cfCloud && !sidebarCollapsed && me.data?.user.role === "admin" && (
           <Button type="button" variant="outline" size="sm" className="mt-2 h-8 w-full justify-start gap-2" onClick={() => navigate("/admin")}>
             <ShieldCheck className="h-4 w-4" />管理后台
           </Button>
         )}
-        <div className={cn("mt-2 gap-1.5", sidebarCollapsed ? "flex justify-center" : "grid grid-cols-[minmax(0,1fr)_2rem]")}>
-          <MailboxSwitcher
-            collapsed={sidebarCollapsed}
-            mailboxes={mailboxList.data?.items || []}
-            selectedMailboxId={selectedMailboxId}
-            selectedMailbox={selectedMailbox}
-            fallbackAddress={selectedMailbox?.address || me.data?.user.email || ""}
-            unreadCount={mailboxUnreadCount}
-            onSelect={switchMailbox}
-          />
-          {!sidebarCollapsed && (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className={cn("h-8 w-8 shrink-0 rounded-md bg-background shadow-none hover:bg-background", isAllMailboxSelected && "invisible pointer-events-none")}
-              onClick={copyCurrentMailbox}
-              disabled={!selectedMailbox || isAllMailboxSelected}
-              aria-label="复制邮箱地址"
-              aria-hidden={isAllMailboxSelected}
-              tabIndex={isAllMailboxSelected ? -1 : 0}
-              title="复制邮箱地址"
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </Button>
-          )}
-        </div>
+        {!cfCloud && mailboxControls}
         {canSendMail && (
-          <Button className={cn("mt-4 h-9 w-full rounded-md text-[13px] font-semibold shadow-none", sidebarCollapsed && "px-0")} size={sidebarCollapsed ? "icon" : "default"} onClick={() => openCompose()} disabled={!selectedComposeMailbox}>
+          <Button aria-label="写邮件" title="写邮件" className={cn("mail-compose-trigger mt-4 h-9 w-full rounded-md text-[13px] font-semibold shadow-none", sidebarCollapsed && "px-0")} size={sidebarCollapsed ? "icon" : "default"} onClick={() => openCompose()} disabled={!selectedComposeMailbox}>
             <PencilLine className="h-4 w-4" />
             {!sidebarCollapsed && <span>写邮件</span>}
           </Button>
@@ -1266,7 +1280,7 @@ export function MailPage() {
       </SidebarHeader>
       <SidebarContent className="px-1">
         <SidebarGroup>
-          {!sidebarCollapsed && (
+          {!cfCloud && !sidebarCollapsed && (
             <div className="flex items-center justify-between px-2 py-1">
               <SidebarGroupLabel className="m-0 h-auto p-0 text-xs font-semibold text-muted-foreground">邮件</SidebarGroupLabel>
             </div>
@@ -1295,6 +1309,8 @@ export function MailPage() {
                       folderDropTarget?.key === item.key && folderDropTarget.edge === "before" && "border-t-2 border-t-primary",
                       folderDropTarget?.key === item.key && folderDropTarget.edge === "after" && "border-b-2 border-b-primary"
                     )}
+                    aria-label={item.label}
+                    title={item.label}
                     onClick={() => activateSidebarItem(item)}
                     >
                       {item.icon}
@@ -1402,6 +1418,8 @@ export function MailPage() {
                       folderDropTarget?.key === item.key && folderDropTarget.edge === "before" && "border-t-2 border-t-primary",
                       folderDropTarget?.key === item.key && folderDropTarget.edge === "after" && "border-b-2 border-b-primary"
                     )}
+                    aria-label={item.label}
+                    title={item.label}
                     onClick={() => activateSidebarItem(item)}
                   >
                     {item.icon}
@@ -1453,6 +1471,8 @@ export function MailPage() {
                     <SidebarMenuButton
                       isActive={!labelEditMode && mailView === "label" && selectedLabelId === label.id}
                       className={cn("h-8 rounded-md px-2 text-[13px] font-normal", sidebarCollapsed && "justify-center px-0")}
+                      aria-label={label.name}
+                      title={label.name}
                       onClick={() => { if (!labelEditMode) openLabel(label.id) }}
                     >
                       {sidebarCollapsed ? (
@@ -1492,7 +1512,11 @@ export function MailPage() {
           </SidebarGroupContent>
         </SidebarGroup>}
       </SidebarContent>
-      <SidebarFooter className={cn("border-t p-2", sidebarCollapsed ? "items-center" : "gap-1")}>
+      {cfCloud ? <SidebarFooter className="cf-sidebar-footer">
+        {hasPermission(user, "mail.contacts.manage") && <Button variant="ghost" title="联系人管理" aria-label="联系人管理" onClick={() => navigate("/profile?tab=contacts")}><Contact />{!sidebarCollapsed && "联系人管理"}</Button>}
+        {user?.role === "admin" && <Button variant="ghost" title="管理后台" aria-label="管理后台" onClick={() => navigate("/admin")}><ShieldCheck />{!sidebarCollapsed && "管理后台"}</Button>}
+        {mailboxControls}
+      </SidebarFooter> : <SidebarFooter className={cn("border-t p-2", sidebarCollapsed ? "items-center" : "gap-1")}>
         <Button type="button" variant="ghost" size={sidebarCollapsed ? "icon" : "sm"} className={cn("h-9", !sidebarCollapsed && "w-full justify-start gap-2")} onClick={logout} title="切换账户">
           <UserRoundCog className="h-4 w-4" />
           {!sidebarCollapsed && <span>切换账户</span>}
@@ -1501,7 +1525,7 @@ export function MailPage() {
           <LogOut className="h-4 w-4" />
           {!sidebarCollapsed && <span>退出登录</span>}
         </Button>
-      </SidebarFooter>
+      </SidebarFooter>}
     </Sidebar>
   )
 
@@ -1567,8 +1591,10 @@ export function MailPage() {
     />
   ) : mailView === "sendQueue" ? (
     <PermissionEmptyState title="无发送队列权限" description="当前账号不能查看发送队列。" onOpenSettings={openSettings} />
-  ) : compactMailLayout ? (
+  ) : cfCloud || compactMailLayout ? (
     <CompactMailView
+      cfCloud={cfCloud}
+      folderTools={cfCloud && canOrganizeMail && mailView !== "external" && mailView !== "unknown" ? <BulkActionToolbar deleteAction={bulkDeleteAction} pending={bulkPending} currentFolder={folder} folders={folders.data?.items || []} readAction={bulkReadAction} onAction={runBulkAction} onMoveToFolder={runBulkMoveToFolder} /> : undefined}
       title={viewTitle}
       icon={mailView === "label" && selectedLabel ? <Badge variant="outline" className="gap-1.5 rounded-md font-normal"><span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: generateLabelColor(selectedLabel.name).backgroundColor }} />{selectedLabel.name}</Badge> : undefined}
       messages={visibleMessages}
@@ -1609,7 +1635,13 @@ export function MailPage() {
       canManageLabels={canManageLabels && mailView !== "external" && mailView !== "unknown"}
       canDownloadAttachments={canDownloadAttachments}
       language={language}
-      tools={!isMobile ? mailTransferTools : undefined}
+      tools={cfCloud ? <>
+        {mailTransferTools}
+        {isTransferView && <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant={mailFilter === "all" ? "ghost" : "secondary"} size="icon" title="快捷筛选" aria-label="快捷筛选"><SlidersHorizontal /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">{(["all", "unread", "starred", "attachments", "recent7"] as MailFilter[]).map(value => <DropdownMenuCheckboxItem key={value} checked={mailFilter === value} onCheckedChange={() => setMailFilter(value)}>{filterLabels[value]}</DropdownMenuCheckboxItem>)}</DropdownMenuContent>
+        </DropdownMenu>}
+      </> : !isMobile ? mailTransferTools : undefined}
     />
   ) : (
     <div className={cn("mail-content-grid min-h-0 flex-1 bg-background", selectedId && "is-reading")}>
@@ -1618,7 +1650,7 @@ export function MailPage() {
           <div className="shrink-0 border-b px-3 pb-2.5 pt-2.5">
             <div className="relative">
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-              <Input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={handleSearchKeyDown} placeholder="搜索发件人、主题、内容..." className="h-9 rounded-md bg-background pl-8 text-[13px] shadow-none" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={handleSearchKeyDown} placeholder="搜索发件人、主题、内容..." className="mail-search-input h-9 rounded-md bg-background pl-8 text-[13px] shadow-none" />
             </div>
             <div className="relative mt-2">
               <Button type="button" variant={advancedSearchActive || advancedSearchOpen ? "secondary" : "outline"} size="sm" className="h-7 rounded-md px-2 text-xs font-normal shadow-none" onClick={toggleAdvancedSearch}>
@@ -1736,7 +1768,7 @@ export function MailPage() {
             <ScrollArea className="min-h-0 flex-1">
               <div className="p-6">
                 <TranslatableMailBody message={selected} language={language} onAIReply={(text) => openReply(selected, text)} />
-                {selected.attachments && selected.attachments.length > 0 && <div className="mt-8 rounded-lg border p-4"><div className="mb-3 font-medium">附件</div><div className="space-y-2">{selected.attachments.map((a) => canDownloadAttachments ? <a className="flex items-center justify-between rounded-md border p-3 text-sm hover:bg-accent" href={attachmentHref(selected, a.id)} key={a.id}><span className="flex items-center gap-2" data-imyemail-i18n-ignore><Paperclip className="h-4 w-4" />{a.filename}</span><span className="text-muted-foreground">{formatBytes(a.sizeBytes)}</span></a> : <div className="flex items-center justify-between rounded-md border p-3 text-sm text-muted-foreground" key={a.id}><span className="flex items-center gap-2" data-imyemail-i18n-ignore><Paperclip className="h-4 w-4" />{a.filename}</span><span>{formatBytes(a.sizeBytes)}</span></div>)}</div></div>}
+                {selected.attachments && selected.attachments.length > 0 && <div className="mail-attachments mt-8 rounded-lg border p-4"><div className="mb-3 font-medium">附件</div><div className="space-y-2">{selected.attachments.map((a) => canDownloadAttachments ? <a className="flex items-center justify-between rounded-md border p-3 text-sm hover:bg-accent" href={attachmentHref(selected, a.id)} key={a.id}><span className="flex items-center gap-2" data-imyemail-i18n-ignore><Paperclip className="h-4 w-4" />{a.filename}</span><span className="text-muted-foreground">{formatBytes(a.sizeBytes)}</span></a> : <div className="flex items-center justify-between rounded-md border p-3 text-sm text-muted-foreground" key={a.id}><span className="flex items-center gap-2" data-imyemail-i18n-ignore><Paperclip className="h-4 w-4" />{a.filename}</span><span>{formatBytes(a.sizeBytes)}</span></div>)}</div></div>}
               </div>
             </ScrollArea>
           </div>}
@@ -1748,7 +1780,33 @@ export function MailPage() {
   return (
     <div className="app-page app-page-mail h-svh overflow-hidden bg-background">
       <SidebarProvider className="h-full min-h-0 w-full min-w-0 flex-col">
-        {isMobile ? (
+        {cfCloud ? (
+          <div className="cf-workspace" data-nav-collapsed={sidebarCollapsed}>
+            <header className="cf-topbar">
+              <div className="cf-brand">
+                {isMobile ? <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
+                  <SheetTrigger asChild><Button variant="ghost" size="icon" aria-label="打开导航"><Menu /></Button></SheetTrigger>
+                  <SheetContent side="left" className="w-[85vw] max-w-80 p-0" aria-describedby={undefined}><SheetTitle className="sr-only">邮箱导航</SheetTitle>{sidebarContent}</SheetContent>
+                </Sheet> : <Button variant="ghost" size="icon" aria-label="邮箱导航" aria-expanded={!cfNavCollapsed} aria-controls="cf-navigation" onClick={() => setCfNavCollapsed(!cfNavCollapsed)}><Menu /></Button>}
+                <Mail aria-hidden="true" /><span data-imyemail-i18n-ignore>{publicSettings.data?.siteName || "imyemail"}</span>
+              </div>
+              {canReadMail && <div className="cf-search">
+                <Search aria-hidden="true" />
+                <Input className="mail-search-input" aria-label="搜索邮件" placeholder="搜索邮件" value={query} onChange={(event) => { setQuery(event.target.value); setSelectedId(null) }} onKeyDown={handleSearchKeyDown} />
+                {isTransferView && <Button variant="ghost" size="icon" aria-label="高级搜索" title="高级搜索" aria-expanded={advancedSearchOpen} onClick={toggleAdvancedSearch}><SlidersHorizontal /></Button>}
+                {advancedSearchOpen && isTransferView && <AdvancedSearchPanel draft={advancedSearchDraft} onDraftChange={setAdvancedSearchDraft} onSubmit={applyAdvancedSearch} onClear={clearAdvancedSearch} />}
+              </div>}
+              <div className="cf-account">{accountControls}</div>
+            </header>
+            {!isMobile && <nav id="cf-navigation" className="cf-navigation" aria-label="邮箱导航">{sidebarContent}</nav>}
+            <section className="cf-mail-surface">
+              {announcementBanner}
+              {advancedSearchChips.length > 0 && isTransferView && <div className="flex flex-wrap gap-1 border-b px-4 py-2">{advancedSearchChips.map(chip => <SearchFilterChip key={chip.key} label={chip.label} onRemove={() => removeAdvancedSearchFilter(chip.key)} />)}</div>}
+              {contentView}
+            </section>
+            {isMobile && canSendMail && <Button className="cf-compose-fab" disabled={!selectedComposeMailbox} onClick={() => openCompose()}><PencilLine />写邮件</Button>}
+          </div>
+        ) : isMobile ? (
           <div className="flex h-full min-h-0 flex-col">
             {!selectedId && (
               <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -1766,7 +1824,7 @@ export function MailPage() {
                   {canSendMail && <Button type="button" size="icon" onClick={() => openCompose()} disabled={!selectedComposeMailbox} aria-label="写邮件"><PencilLine className="h-4 w-4" /></Button>}
                 <div className="relative basis-full">
                   <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={mailView === "external" ? "搜索远端邮件" : mailView === "sendQueue" ? "搜索发送队列" : mailView === "scheduled" ? "搜索待发送" : "搜索邮件"} className="h-10 pl-9" />
+                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={mailView === "external" ? "搜索远端邮件" : mailView === "sendQueue" ? "搜索发送队列" : mailView === "scheduled" ? "搜索待发送" : "搜索邮件"} className="mail-search-input h-10 pl-9" />
                 </div>
               </header>
             )}
@@ -2714,6 +2772,8 @@ function CreateFolderDialog({ open, pending, onOpenChange, onCreate }: { open: b
 }
 
 function CompactMailView({
+  cfCloud,
+  folderTools,
   title,
   icon,
   messages,
@@ -2756,6 +2816,8 @@ function CompactMailView({
   language,
   tools,
 }: {
+  cfCloud: boolean
+  folderTools?: React.ReactNode
   title: string
   icon?: React.ReactNode
   messages: MailMessage[]
@@ -2805,6 +2867,7 @@ function CompactMailView({
   if (selectedId) {
     return (
       <CompactMessageDetail
+        cfCloud={cfCloud}
         selected={selected}
         loading={detailLoading}
         labels={labels}
@@ -2832,7 +2895,7 @@ function CompactMailView({
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+    <div className="mail-table-view flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <div className="flex min-h-11 shrink-0 items-center gap-3 border-b px-3 sm:px-4">
         <div className={cn("flex min-w-0 items-center gap-2.5", selectedIds.length === 0 && "flex-1")}>
           <Checkbox aria-label="选择当前页邮件" checked={allSelected ? true : someSelected ? "indeterminate" : false} onCheckedChange={(value) => onSelectAll(value === true)} />
@@ -2845,10 +2908,10 @@ function CompactMailView({
           {selectedIds.length > 0 ? (
             <>
               <span className="hidden text-xs text-muted-foreground min-[380px]:inline">已选 {selectedIds.length} 封</span>
-              {canOrganize && <BulkActionToolbar deleteAction={bulkDeleteAction} pending={bulkPending} onAction={onBulkAction} />}
+              {folderTools || (canOrganize && <BulkActionToolbar deleteAction={bulkDeleteAction} pending={bulkPending} onAction={onBulkAction} />)}
             </>
           ) : (
-            <div className="flex items-center gap-1">
+            <div className="cf-list-tools flex items-center gap-1">
               <div className="text-xs text-muted-foreground">{messages.length} / {total} 封</div>
               {tools}
             </div>
@@ -2857,7 +2920,7 @@ function CompactMailView({
       </div>
       <ScrollArea className="min-h-0 flex-1">
         {loading && <MessageSkeleton />}
-        {messages.map((message) => <CompactMessageRow key={message.id} message={message} active={selectedId === message.id} checked={selectedIds.includes(message.id)} scheduled={scheduledDraftIds.has(message.id)} onCheckedChange={(checked) => onToggleSelected(message.id, checked)} onClick={() => onSelect(message.id)} onContextMenu={(event) => onContextMenu(event, message)} onStar={() => onStar(message)} canOrganize={canOrganize} />)}
+        {messages.map((message) => <CompactMessageRow cfCloud={cfCloud} key={message.id} message={message} active={selectedId === message.id} checked={selectedIds.includes(message.id)} scheduled={scheduledDraftIds.has(message.id)} onCheckedChange={(checked) => onToggleSelected(message.id, checked)} onClick={() => onSelect(message.id)} onContextMenu={(event) => onContextMenu(event, message)} onStar={() => onStar(message)} canOrganize={canOrganize} />)}
         {!loading && messages.length === 0 && <div className="p-8 text-center text-sm text-muted-foreground">{emptyMessage}</div>}
         {!loading && hasMore && (
           <div className="border-b p-4 text-center">
@@ -2872,6 +2935,7 @@ function CompactMailView({
 }
 
 function CompactMessageDetail({
+  cfCloud,
   selected,
   loading,
   labels,
@@ -2895,6 +2959,7 @@ function CompactMessageDetail({
   canDownloadAttachments,
   language,
 }: {
+  cfCloud: boolean
   selected?: MailMessage
   loading: boolean
   labels: MailLabel[]
@@ -2918,10 +2983,16 @@ function CompactMessageDetail({
   canDownloadAttachments: boolean
   language: Language
 }) {
+  const messageMeta = selected && (
+    <MessageMetaPanel
+      message={selected}
+      {...(canManageLabels ? { availableLabels: labels, onAddLabel: (label: MailLabel) => onAddLabel(selected, label), onRemoveLabel: (labelId: string) => onRemoveLabel(selected, labelId), labelPending } : {})}
+    />
+  )
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div className="mail-reader-view flex min-h-0 flex-1 flex-col bg-background">
       <div className="shrink-0 border-b px-3 py-2 sm:px-4">
-        <div className="flex min-h-10 items-center gap-2 sm:hidden">
+        <div className={cn("min-h-10 items-center gap-2 sm:hidden", cfCloud ? "hidden" : "flex")}>
           <Button variant="ghost" size="icon" onClick={onBack} aria-label="返回">
             <ArrowLeft className="h-4 w-4" />
           </Button>
@@ -2957,7 +3028,19 @@ function CompactMessageDetail({
             </DropdownMenu>
           )}
         </div>
-        <div className="hidden min-h-10 items-center justify-between gap-3 sm:flex">
+        {cfCloud && <div className="cf-reader-toolbar">
+          <Button variant="ghost" size="icon" aria-label="返回列表" title="返回列表" onClick={onBack}><ArrowLeft /></Button>
+          {selected && canOrganize && <>
+            <Button variant="ghost" size="icon" aria-label={selected.folder === "Archive" ? "取消归档" : "归档"} title={selected.folder === "Archive" ? "取消归档" : "归档"} onClick={() => onArchive(selected)}><Archive /></Button>
+            <Button variant="ghost" size="icon" aria-label={selected.folder === "Trash" ? "彻底删除" : "删除"} title={selected.folder === "Trash" ? "彻底删除" : "删除"} onClick={() => onDelete(selected)}><Trash2 /></Button>
+            <Button variant="ghost" size="icon" aria-label={selected.isRead ? "标为未读" : "标为已读"} title={selected.isRead ? "标为未读" : "标为已读"} onClick={() => onToggleRead(selected)}><Mail /></Button>
+          </>}
+          {selected?.sendQueueId && <Button variant="ghost" size="icon" aria-label="投递时间线" title="投递时间线" onClick={() => onSendTimeline(selected)}><History /></Button>}
+          {selected?.folder === "Drafts" && <Button variant="ghost" size="sm" onClick={() => onSelect(selected.id)}><PencilLine />编辑草稿</Button>}
+          <Button className="ml-auto" variant="ghost" size="icon" disabled={!previousMessage} aria-label="上一封" title="上一封" onClick={() => previousMessage && onSelect(previousMessage.id)}><ArrowLeft /></Button>
+          <Button variant="ghost" size="icon" disabled={!nextMessage} aria-label="下一封" title="下一封" onClick={() => nextMessage && onSelect(nextMessage.id)}><ArrowLeft className="rotate-180" /></Button>
+        </div>}
+        <div className={cn("hidden min-h-10 items-center justify-between gap-3", !cfCloud && "sm:flex")}>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4" />返回</Button>
             {selected?.folder === "Drafts" ? (
@@ -2992,14 +3075,21 @@ function CompactMessageDetail({
                     <Star className={cn("h-5 w-5", selected.isStarred && "fill-yellow-400 text-yellow-500")} />
                   </Button>}
                 </div>
-                <MessageMetaPanel
-                  message={selected}
-                  {...(canManageLabels ? { availableLabels: labels, onAddLabel: (label: MailLabel) => onAddLabel(selected, label), onRemoveLabel: (labelId: string) => onRemoveLabel(selected, labelId), labelPending } : {})}
-                />
+                {cfCloud ? <div className="cf-sender">
+                  <Avatar><AvatarFallback>{accountInitial(senderDisplayName(selected), senderAddress(selected))}</AvatarFallback></Avatar>
+                  <div className="min-w-0 flex-1">
+                    <div className="cf-sender-line"><strong data-imyemail-i18n-ignore>{senderDisplayName(selected)}</strong><span data-imyemail-i18n-ignore>{senderAddress(selected)}</span><time>{formatDateTime(selected.receivedAt)}</time></div>
+                    <details key={selected.id}><summary><span>收件人</span> <span data-imyemail-i18n-ignore>{cleanAddressList(selected.to).join(", ")}</span></summary>{messageMeta}</details>
+                  </div>
+                </div> : messageMeta}
               </div>
-              <div className="py-6 sm:py-8">
+              <div className="mail-reader-body py-6 sm:py-8">
                 <TranslatableMailBody message={selected} language={language} onAIReply={(text) => onReply(selected, text)} />
-                {selected.attachments && selected.attachments.length > 0 && <div className="mt-8 rounded-lg border p-4"><div className="mb-3 font-medium">附件</div><div className="space-y-2">{selected.attachments.map((a) => canDownloadAttachments ? <a className="flex flex-col gap-1 rounded-md border p-3 text-sm hover:bg-accent sm:flex-row sm:items-center sm:justify-between" href={attachmentHref(selected, a.id)} key={a.id}><span className="flex min-w-0 items-center gap-2" data-imyemail-i18n-ignore><Paperclip className="h-4 w-4 shrink-0" /><span className="truncate">{a.filename}</span></span><span className="text-muted-foreground">{formatBytes(a.sizeBytes)}</span></a> : <div className="flex flex-col gap-1 rounded-md border p-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between" key={a.id}><span className="flex min-w-0 items-center gap-2" data-imyemail-i18n-ignore><Paperclip className="h-4 w-4 shrink-0" /><span className="truncate">{a.filename}</span></span><span>{formatBytes(a.sizeBytes)}</span></div>)}</div></div>}
+                {selected.attachments && selected.attachments.length > 0 && <div className="mail-attachments mt-8 rounded-lg border p-4"><div className="mb-3 font-medium">附件</div><div className="space-y-2">{selected.attachments.map((a) => canDownloadAttachments ? <a className="flex flex-col gap-1 rounded-md border p-3 text-sm hover:bg-accent sm:flex-row sm:items-center sm:justify-between" href={attachmentHref(selected, a.id)} key={a.id}><span className="flex min-w-0 items-center gap-2" data-imyemail-i18n-ignore><Paperclip className="h-4 w-4 shrink-0" /><span className="truncate">{a.filename}</span></span><span className="text-muted-foreground">{formatBytes(a.sizeBytes)}</span></a> : <div className="flex flex-col gap-1 rounded-md border p-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between" key={a.id}><span className="flex min-w-0 items-center gap-2" data-imyemail-i18n-ignore><Paperclip className="h-4 w-4 shrink-0" /><span className="truncate">{a.filename}</span></span><span>{formatBytes(a.sizeBytes)}</span></div>)}</div></div>}
+                {cfCloud && canSend && selected.folder !== "Drafts" && <div className="cf-reply-actions">
+                  <Button variant="outline" onClick={() => onReply(selected)}><Reply />回复</Button>
+                  <Button variant="outline" onClick={() => onForward(selected)}><Forward />转发</Button>
+                </div>}
               </div>
             </div>
           </ScrollArea>
@@ -3142,12 +3232,12 @@ function MailHtmlFrame({ message }: { message: MailMessage }) {
   )
 }
 
-function CompactMessageRow({ message, active, checked, scheduled, onCheckedChange, onClick, onContextMenu, onStar, canOrganize }: { message: MailMessage; active: boolean; checked: boolean; scheduled?: boolean; onCheckedChange: (checked: boolean) => void; onClick: () => void; onContextMenu: (event: React.MouseEvent) => void; onStar: () => void; canOrganize: boolean }) {
+function CompactMessageRow({ cfCloud, message, active, checked, scheduled, onCheckedChange, onClick, onContextMenu, onStar, canOrganize }: { cfCloud: boolean; message: MailMessage; active: boolean; checked: boolean; scheduled?: boolean; onCheckedChange: (checked: boolean) => void; onClick: () => void; onContextMenu: (event: React.MouseEvent) => void; onStar: () => void; canOrganize: boolean }) {
   const visibleLabels = (message.labels || []).slice(0, 2)
   const hiddenLabelCount = Math.max((message.labels?.length || 0) - visibleLabels.length, 0)
   const senderName = senderDisplayName(message)
   return (
-    <div onClick={onClick} onContextMenu={onContextMenu} className={cn(
+    <div data-mail-read={message.isRead} data-mail-selected={active || checked} onClick={onClick} onContextMenu={onContextMenu} className={cn(
       "cursor-pointer border-b border-l-2 px-3 py-2.5 text-[13px] transition-colors sm:grid sm:grid-cols-[28px_24px_minmax(112px,180px)_minmax(0,1fr)_86px_30px] sm:items-center sm:gap-2 sm:px-3 sm:py-2",
       message.isRead ? "border-l-transparent hover:bg-accent/50" : "border-l-primary bg-primary/5 font-semibold hover:bg-primary/10",
       active && "bg-accent"
@@ -3173,7 +3263,7 @@ function CompactMessageRow({ message, active, checked, scheduled, onCheckedChang
             </div>
           </div>
           <div className="mt-1 flex min-w-0 items-center gap-2 sm:mt-0">
-            <span className="truncate font-medium" data-imyemail-i18n-ignore>{message.subject}</span>
+            {cfCloud ? <Button type="button" variant="ghost" className="cf-row-subject" onClick={(event) => { event.stopPropagation(); onClick() }}><span className="truncate" data-imyemail-i18n-ignore>{message.subject || "无主题"}</span></Button> : <span className="truncate font-medium" data-imyemail-i18n-ignore>{message.subject}</span>}
             <span className="hidden min-w-0 truncate text-muted-foreground sm:block" data-imyemail-i18n-ignore>{message.snippet}</span>
             {scheduled && <Badge variant="secondary" className="h-5 shrink-0 rounded-md px-1.5 text-[11px] font-normal">已定时</Badge>}
             {visibleLabels.map((label) => <MailLabelBadge key={label.id} label={label} />)}
@@ -3247,14 +3337,14 @@ function AccountHeader({ collapsed, name, email, darkMode, language, onToggleThe
         <DropdownMenuTrigger asChild>
           <Button type="button" variant="ghost" className="h-auto min-w-0 justify-start gap-2 p-0 hover:bg-transparent" aria-label="账户菜单">
             <Avatar className="size-[30px] rounded-full"><AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">{accountInitial(displayName, email)}</AvatarFallback></Avatar>
-            <div className="min-w-0 text-[13px]"><div className="truncate text-[13px] font-semibold leading-5 text-foreground">{displayName}</div></div>
+            <div className="account-display-name min-w-0 text-[13px]"><div className="truncate text-[13px] font-semibold leading-5 text-foreground">{displayName}</div></div>
             <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
         <AccountMenuContent email={email} onSettings={onSettings} onSwitchAccount={onSwitchAccount} onLogout={onLogout} />
       </DropdownMenu>
       <div className="flex shrink-0 items-center gap-1">
-        <Button type="button" variant="ghost" size="icon" className="size-7 rounded-md text-muted-foreground hover:bg-transparent hover:text-foreground" onClick={onToggleTheme}>
+        <Button type="button" variant="ghost" size="icon" className="size-7 rounded-md text-muted-foreground hover:bg-transparent hover:text-foreground" aria-label="切换主题" title="切换主题" onClick={onToggleTheme}>
           {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
         </Button>
         <DropdownMenu>
@@ -3272,7 +3362,7 @@ function AccountHeader({ collapsed, name, email, darkMode, language, onToggleThe
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button type="button" variant="ghost" size="icon" className="size-7 rounded-md text-muted-foreground hover:bg-transparent hover:text-foreground" onClick={onSettings}>
+        <Button type="button" variant="ghost" size="icon" className="size-7 rounded-md text-muted-foreground hover:bg-transparent hover:text-foreground" aria-label="账户设置" title="账户设置" onClick={onSettings}>
           <Settings className="h-3.5 w-3.5" />
         </Button>
       </div>
@@ -3601,7 +3691,7 @@ function MessageRow({
   const quickActionsVisible = checked || active
   const quickButtonClass = "h-6 w-6 text-muted-foreground hover:bg-accent hover:text-foreground"
   const archiveLabel = message.folder === "Archive" ? "移回收件箱" : "归档"
-  return <div onClick={onClick} onContextMenu={onContextMenu} className={cn(
+  return <div data-mail-read={message.isRead} data-mail-selected={active || checked} onClick={onClick} onContextMenu={onContextMenu} className={cn(
     "group cursor-pointer border-b border-l-2 px-3 py-2.5 transition-colors",
     message.isRead ? "border-l-transparent hover:bg-accent/60" : "border-l-primary bg-primary/5 font-semibold hover:bg-primary/10",
     active && "bg-accent",

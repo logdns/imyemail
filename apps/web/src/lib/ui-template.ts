@@ -1,7 +1,7 @@
 import type { UITemplate } from "@/lib/api-types"
 
 export const defaultUITemplate: UITemplate = "imyemaildefault"
-export const uiTemplates: UITemplate[] = [defaultUITemplate, "imyemailcloud", "imyemail-cloud-sy", "imyemail-vbena", "imyemail-cloud-byte"]
+export const uiTemplates: UITemplate[] = [defaultUITemplate, "imyemailcloud", "imyemail-cloud-sy", "imyemail-vbena", "imyemail-cloud-byte", "cf-cloud"]
 
 const storageKey = "imyemail:ui-template"
 

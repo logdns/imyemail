@@ -825,18 +825,20 @@ func TestSiteBrandingSettingsArePublicAndPersistent(t *testing.T) {
 	if storedTemplate != uiTemplateVbena {
 		t.Fatalf("stored Vben template=%q", storedTemplate)
 	}
-	payload["uiTemplate"] = uiTemplateByte
-	if code := admin.do("POST", "/api/admin/settings", payload, &settings); code != http.StatusOK || settings.UITemplate != uiTemplateByte {
-		t.Fatalf("update Arco template code=%d", code)
-	}
-	if code := admin.do("GET", "/api/public/settings", nil, &public); code != http.StatusOK || public.UITemplate != uiTemplateByte {
-		t.Fatalf("public Arco template code=%d", code)
-	}
-	if err := a.db.QueryRow(`SELECT value FROM system_settings WHERE key='uiTemplate'`).Scan(&storedTemplate); err != nil {
-		t.Fatal(err)
-	}
-	if storedTemplate != uiTemplateByte {
-		t.Fatalf("stored Arco template=%q", storedTemplate)
+	for _, template := range []string{uiTemplateByte, uiTemplateCFCloud} {
+		payload["uiTemplate"] = template
+		if code := admin.do("POST", "/api/admin/settings", payload, &settings); code != http.StatusOK || settings.UITemplate != template {
+			t.Fatalf("update %s template code=%d", template, code)
+		}
+		if code := admin.do("GET", "/api/public/settings", nil, &public); code != http.StatusOK || public.UITemplate != template {
+			t.Fatalf("public %s template code=%d", template, code)
+		}
+		if err := a.db.QueryRow(`SELECT value FROM system_settings WHERE key='uiTemplate'`).Scan(&storedTemplate); err != nil {
+			t.Fatal(err)
+		}
+		if storedTemplate != template {
+			t.Fatalf("stored %s template=%q", template, storedTemplate)
+		}
 	}
 	anonymous := &testClient{t: t, server: ts}
 	if code := anonymous.do("POST", "/api/admin/settings", payload, nil); code != http.StatusUnauthorized {
@@ -847,7 +849,7 @@ func TestSiteBrandingSettingsArePublicAndPersistent(t *testing.T) {
 	if code := admin.do("POST", "/api/admin/settings", payload, &invalid); code != http.StatusBadRequest {
 		t.Fatalf("invalid ui template code=%d body=%v", code, invalid)
 	}
-	if code := admin.do("GET", "/api/public/settings", nil, &public); code != http.StatusOK || public.UITemplate != uiTemplateByte {
+	if code := admin.do("GET", "/api/public/settings", nil, &public); code != http.StatusOK || public.UITemplate != uiTemplateCFCloud {
 		t.Fatalf("rejected update changed the active template: code=%d", code)
 	}
 	payload["uiTemplate"] = uiTemplateCloud
@@ -861,6 +863,7 @@ func TestUITemplateNormalization(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{"imyemail-cloud-byte", uiTemplateByte},
 		{" IMYEMAIL-CLOUD-BYTE ", uiTemplateByte},
+		{" CF-CLOUD ", uiTemplateCFCloud},
 		{"", uiTemplateDefault},
 		{"https://example.com/theme.css", uiTemplateDefault},
 		{"imyemail-cloud-byte<script>", uiTemplateDefault},

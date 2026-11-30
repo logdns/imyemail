@@ -120,10 +120,26 @@ if (!byteFrames.some((block) => ["width: 100%", "max-width: none", "margin: 0"].
 }
 if (/url\s*\(|@import/.test(byteCss)) failures.push("Arco 模板不应加载外部字体、图片或样式")
 
+const cfCss = read("src/templates/cf-cloud.css")
+for (const source of [templateSource, read("src/lib/api-types.ts"), adminPage]) {
+  requireText(source, '"cf-cloud"', "cf-cloud 缺少模板注册或设置入口")
+}
+requireText(mainSource, './templates/cf-cloud.css', "cf-cloud 样式未加载")
+for (const anchor of ["mail-compose-trigger", "mail-search-input", "data-mail-read", "data-mail-selected"]) {
+  requireText(mailPage, anchor, `邮箱缺少 cf-cloud 样式锚点 ${anchor}`)
+}
+for (const anchor of ['html[data-ui-template="cf-cloud"]', 'html.dark[data-ui-template="cf-cloud"]',
+  '.template-preview.is-cf-cloud', '.cf-workspace', '.cf-search', '.cf-mail-surface', '.cf-sender', '#c2e7ff', '#d3e3fd', '[data-mail-read', '[data-mail-selected',
+  '.auth-card', '.app-page-profile', '.app-page-admin', '@media (min-width: 768px)',
+  '@media (max-width: 767px)', 'prefers-reduced-motion', ':focus-visible']) {
+  requireText(cfCss, anchor, `cf-cloud 缺少 ${anchor}`)
+}
+if (/url\s*\(|@import/.test(cfCss)) failures.push("cf-cloud 不应加载外部资源")
+
 if (failures.length > 0) {
   console.error("\nUI template contract check failed:\n")
   failures.forEach((failure) => console.error(`- ${failure}`))
   process.exit(1)
 }
 
-console.log("UI template contract passed for cloud, Soybean, Vben, and Arco templates: desktop, wide-screen, mobile, dark and reduced-motion rules are present.")
+console.log("UI template contract passed for cloud, Soybean, Vben, Arco and cf-cloud templates: desktop, wide-screen, mobile, dark and reduced-motion rules are present.")

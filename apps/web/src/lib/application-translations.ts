@@ -3,6 +3,7 @@ type Translation = { "zh-TW": string; en: string }
 // Shared application copy outside the mail reader. Source strings remain Simplified
 // Chinese so existing components can be localized without duplicating page logic.
 export const applicationTranslations: Record<string, Translation> = {
+  "切换主题": { "zh-TW": "切換佈景主題", en: "Switch theme" },
   "获取模型": {"zh-TW": "取得模型", "en": "Fetch models"},
   "获取中…": {"zh-TW": "取得中…", "en": "Fetching…"},
   "手动输入模型 ID": {"zh-TW": "手動輸入模型 ID", "en": "Enter model ID manually"},
@@ -193,6 +194,7 @@ export const applicationTranslations: Record<string, Translation> = {
   "云端轻盈模板，采用靛蓝强调色、柔和背景、圆角卡片和悬浮层次。": { "zh-TW": "雲端輕盈範本，採用靛藍強調色、柔和背景、圓角卡片與浮動層次。", en: "A light cloud template with indigo accents, soft backgrounds, rounded cards, and floating layers." },
   "Soybean 风格模板，清晰顶栏、轻量侧栏、紫蓝主色和分层内容区适配全端。": { "zh-TW": "Soybean 風格範本，以清晰頂欄、輕量側欄、紫藍主色與分層內容區適配全裝置。", en: "A responsive Soybean-style template with a clear header, lightweight sidebar, violet-blue accent, and layered content." },
   "Vben Admin 风格模板，蓝色品牌主题、固定顶栏、圆角导航和模块化内容适配全端。": { "zh-TW": "Vben Admin 風格範本，以藍色品牌主題、固定頂欄、圓角導覽與模組化內容適配全裝置。", en: "A responsive Vben Admin-style template with a blue brand theme, fixed header, rounded navigation, and modular content." },
+  "顶部搜索、浅蓝写信按钮，打开邮件后全宽阅读。": { "zh-TW": "頂部搜尋、淺藍寫信按鈕，開啟郵件後全寬閱讀。", en: "Top-bar search, a pale blue Compose button, and a full-width message reader." },
   "Arco Design 风格模板，清新品牌蓝、轻量导航、清晰表单和有序卡片适配全端。": { "zh-TW": "Arco Design 風格範本，以清新品牌藍、輕量導覽、清晰表單與有序卡片適配全裝置。", en: "A responsive Arco Design-inspired template with fresh blue accents, lightweight navigation, clear forms, and organized cards." },
   "从容处理每一封邮件": { "zh-TW": "從容處理每一封郵件", en: "A little more calm in your inbox" },
   "收发、整理与协作，在清晰有序的空间里完成。": { "zh-TW": "收發、整理與協作，在清晰有序的空間裡完成。", en: "Send, organize, and collaborate in a space that keeps everything clear." },

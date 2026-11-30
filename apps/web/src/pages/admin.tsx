@@ -1652,6 +1652,7 @@ function TemplateSettingsCard({ value, onChange }: { value: UITemplate; onChange
     { value: "imyemail-cloud-sy", name: "imyemail-cloud-sy", description: "Soybean 风格模板，清晰顶栏、轻量侧栏、紫蓝主色和分层内容区适配全端。" },
     { value: "imyemail-vbena", name: "imyemail-vbena", description: "Vben Admin 风格模板，蓝色品牌主题、固定顶栏、圆角导航和模块化内容适配全端。" },
     { value: "imyemail-cloud-byte", name: "imyemail-cloud-byte", description: "Arco Design 风格模板，清新品牌蓝、轻量导航、清晰表单和有序卡片适配全端。" },
+    { value: "cf-cloud", name: "cf-cloud", description: "顶部搜索、浅蓝写信按钮，打开邮件后全宽阅读。" },
   ]
   return (
     <Card>
@@ -1659,7 +1660,7 @@ function TemplateSettingsCard({ value, onChange }: { value: UITemplate; onChange
         <CardTitle>前后台界面模板</CardTitle>
         <p className="text-sm text-muted-foreground">选择后保存设置，登录页、邮箱前台、个人中心和管理后台会统一切换。</p>
       </CardHeader>
-      <CardContent className="template-choices grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
+      <CardContent className="template-choices grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {templates.map((template) => {
           const active = value === template.value
           return (
@@ -1690,7 +1691,7 @@ function TemplateSettingsCard({ value, onChange }: { value: UITemplate; onChange
 
 function TemplatePreview({ template }: { template: UITemplate }) {
   return (
-    <span className={cn("template-preview", template === "imyemailcloud" ? "is-cloud" : template === "imyemail-cloud-sy" ? "is-soybean" : template === "imyemail-vbena" ? "is-vbena" : template === "imyemail-cloud-byte" ? "is-byte" : "is-default")} aria-hidden="true">
+    <span className={cn("template-preview", template === "imyemailcloud" ? "is-cloud" : template === "imyemail-cloud-sy" ? "is-soybean" : template === "imyemail-vbena" ? "is-vbena" : template === "imyemail-cloud-byte" ? "is-byte" : template === "cf-cloud" ? "is-cf-cloud" : "is-default")} aria-hidden="true">
       <span className="template-preview-sidebar">
         <span className="template-preview-brand" />
         <span className="template-preview-compose" />

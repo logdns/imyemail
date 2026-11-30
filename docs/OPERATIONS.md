@@ -69,6 +69,10 @@ sudo imyemail rollback
 
 `update` 的顺序是：在线备份 SQLite、保存当前镜像与 Compose、刷新内嵌部署文件、拉取和启动新版本、健康检查；启动或健康检查失败时会自动恢复上一次镜像与 Compose。`rollback` 只回滚最近一次更新保存的镜像，不回滚数据库内容。
 
+### cf-cloud 界面模板
+
+首次部署可设置 `IMYEMAIL_UI_TEMPLATE=cf-cloud`。已有站点在“系统设置 → 界面模板”选择并保存，数据库中的设置优先。回滚到 v1.3.28 或更早版本前，先保存该版本支持的模板。切换模板无需迁移 SQLite 或 Maildir。
+
 ### v1.3.28 邮件服务升级、回收站与回滚
 
 Postfix 3.11.8 包含上游 11 月 22 日的出站 SMTP 和 Milter 修复，Rspamd 更新至 4.3.1，Nginx 更新至 1.30.8。回滚到 v1.3.27 会重新引入旧版邮件服务。[Postfix 公告](https://www.postfix.org/announcements/postfix-3.11.8.html) · [Nginx 变更](https://nginx.org/en/CHANGES-1.30) · [Rspamd 变更](https://docs.rspamd.com/changelog/)

@@ -181,7 +181,7 @@ func (a *App) handleUpdateSystemSettings(w http.ResponseWriter, r *http.Request)
 	}
 	if value := strings.TrimSpace(req.UITemplate); value != "" {
 		if !uiTemplateSupported(value) {
-			badRequest(w, errors.New("uiTemplate must be imyemaildefault, imyemailcloud, imyemail-cloud-sy, imyemail-vbena, or imyemail-cloud-byte"))
+			badRequest(w, errors.New("uiTemplate must be imyemaildefault, imyemailcloud, imyemail-cloud-sy, imyemail-vbena, imyemail-cloud-byte, or cf-cloud"))
 			return
 		}
 		next.UITemplate = value
@@ -606,10 +606,11 @@ const (
 	uiTemplateCloudSY = "imyemail-cloud-sy"
 	uiTemplateVbena   = "imyemail-vbena"
 	uiTemplateByte    = "imyemail-cloud-byte"
+	uiTemplateCFCloud = "cf-cloud"
 )
 
 func uiTemplateSupported(value string) bool {
-	return value == uiTemplateDefault || value == uiTemplateCloud || value == uiTemplateCloudSY || value == uiTemplateVbena || value == uiTemplateByte
+	return value == uiTemplateDefault || value == uiTemplateCloud || value == uiTemplateCloudSY || value == uiTemplateVbena || value == uiTemplateByte || value == uiTemplateCFCloud
 }
 
 func normalizeUITemplate(value string) string {

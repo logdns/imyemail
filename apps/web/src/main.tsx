@@ -17,6 +17,7 @@ import "./templates/imyemailcloud.css"
 import "./templates/imyemail-cloud-sy.css"
 import "./templates/imyemail-vbena.css"
 import "./templates/imyemail-cloud-byte.css"
+import "./templates/cf-cloud.css"
 
 applyUITemplate(getInitialUITemplate(), false)
 applyTheme(getInitialTheme(), false)
