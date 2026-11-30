@@ -222,6 +222,20 @@ func TestAISettingsAndMailAuthorization(t *testing.T) {
 	if !output.Truncated || output.Text != "Test generated text" {
 		t.Fatal("summary or truncation failed")
 	}
+	input.Action = "ask"
+	input.Instruction = ""
+	check(admin.do("POST", "/api/mail/messages/msg_ai/ai", input, nil), 400)
+	input.Instruction = "When do I need to reply?"
+	check(admin.do("POST", "/api/mail/ai/compose", input, nil), 400)
+	before = calls.Load()
+	check(regular.do("POST", "/api/mail/messages/msg_ai/ai", input, nil), 404)
+	if calls.Load() != before {
+		t.Fatal("unauthorized question reached provider")
+	}
+	check(admin.do("POST", "/api/mail/messages/msg_ai/ai", input, &output), 200)
+	if output.Text != "Test generated text" || calls.Load() != before+1 {
+		t.Fatal("question did not generate an answer")
+	}
 	settings["enabled"] = false
 	settings["clearApiKey"] = true
 	check(admin.do("POST", "/api/admin/ai/settings", settings, &view), 200)
@@ -275,7 +289,11 @@ func TestAIExternalMailAndReadOnlyPermissions(t *testing.T) {
 	path := "/api/mail/external-accounts/ext_ai/messages/" + encodeExternalRemoteID("Inbox", 1) + "/ai"
 	// Exercise the real permission middleware with a controlled authenticated principal.
 	invoke := func(actor *User, action string) int {
-		req := httptest.NewRequest("POST", path, strings.NewReader(jsonEncode(aiMailRequest{Action: action, Language: "en"})))
+		input := aiMailRequest{Action: action, Language: "en"}
+		if action == "ask" {
+			input.Instruction = "What is this email about?"
+		}
+		req := httptest.NewRequest("POST", path, strings.NewReader(jsonEncode(input)))
 		req = req.WithContext(context.WithValue(req.Context(), userContextKey, actor))
 		routeCtx := chi.NewRouteContext()
 		routeCtx.URLParams.Add("id", "ext_ai")
@@ -289,16 +307,19 @@ func TestAIExternalMailAndReadOnlyPermissions(t *testing.T) {
 	if code := invoke(reader, "summary"); code != 200 {
 		t.Fatalf("read-only summary status=%d", code)
 	}
+	if code := invoke(reader, "ask"); code != 200 {
+		t.Fatalf("read-only question status=%d", code)
+	}
 	if code := invoke(reader, "reply"); code != 403 {
 		t.Fatalf("read-only reply status=%d", code)
 	}
 	if code := invoke(&User{ID: owner.ID, Role: "user"}, "summary"); code != 403 {
 		t.Fatalf("missing read permission status=%d", code)
 	}
-	if code := invoke(&User{ID: "other-user", Role: "user", Permissions: []string{PermissionMailRead}}, "summary"); code != 404 {
+	if code := invoke(&User{ID: "other-user", Role: "user", Permissions: []string{PermissionMailRead}}, "ask"); code != 404 {
 		t.Fatalf("cross-account status=%d", code)
 	}
-	if remote.calls != 1 {
+	if remote.calls != 2 {
 		t.Fatal("unauthorized request reached IMAP")
 	}
 	updateTestConfig(a, func(cfg *Config) { cfg.ExternalIMAPEnabled = false })

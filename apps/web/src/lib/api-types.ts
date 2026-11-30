@@ -317,7 +317,7 @@ export type RegisterPayload = { email: string; displayName: string; password: st
 
 export type AIProtocol = "openai-chat" | "openai-responses" | "anthropic" | "gemini"
 export type AISettings = { protocol: AIProtocol; enabled: boolean; baseUrl: string; model: string; apiKeySet: boolean }
-export type AIMailInput = { action: "compose" | "summary" | "reply"; instruction: string; text?: string; subject?: string; language: UILanguage }
+export type AIMailInput = { action: "compose" | "summary" | "reply" | "ask"; instruction: string; text?: string; subject?: string; language: UILanguage }
 export type AIMailResult = { text: string; truncated: boolean }
 
 export type AIProbeSettings = { protocol: AIProtocol; baseUrl: string; model: string; apiKey: string; clearApiKey: boolean }
