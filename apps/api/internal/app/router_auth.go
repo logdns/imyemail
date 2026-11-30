@@ -426,40 +426,44 @@ func bearerToken(r *http.Request) string {
 
 func (a *App) userByEmail(ctx context.Context, email string) (*User, string, error) {
 	loginName := normalizeLoginName(email)
+	user, hash, err := a.accountLoginUser(ctx, loginName)
+	if errors.Is(err, errNotFound) {
+		return a.mailboxLoginUser(ctx, loginName)
+	}
+	return user, hash, err
+}
+
+func (a *App) accountLoginUser(ctx context.Context, loginName string) (*User, string, error) {
 	row := a.db.QueryRowContext(ctx, `SELECT id,login_name,email,display_name,role,password_hash,disabled,two_factor_enabled,mailbox_limit_override,created_at
 		FROM users WHERE login_name=? OR email=?
 		ORDER BY CASE WHEN login_name=? THEN 0 ELSE 1 END LIMIT 1`, loginName, loginName, loginName)
-	return a.scanLoginUser(ctx, row, loginName)
+	return a.scanLoginUser(ctx, row)
 }
 
-func (a *App) scanLoginUser(ctx context.Context, row *sql.Row, loginName string) (*User, string, error) {
+func (a *App) mailboxLoginUser(ctx context.Context, loginName string) (*User, string, error) {
+	where := "mb.address=?"
+	args := []any{loginName}
+	if !strings.Contains(loginName, "@") {
+		where = `mb.local_part=? AND 1=(SELECT COUNT(*) FROM mailboxes candidate JOIN domains candidate_domain ON candidate_domain.id=candidate.domain_id WHERE candidate.local_part=? AND candidate.status='active' AND candidate_domain.status='active')`
+		args = append(args, loginName)
+	}
+	row := a.db.QueryRowContext(ctx, `SELECT u.id,u.login_name,u.email,u.display_name,u.role,mb.password_hash,u.disabled,u.two_factor_enabled,u.mailbox_limit_override,u.created_at
+		FROM mailboxes mb JOIN users u ON u.id=mb.user_id JOIN domains d ON d.id=mb.domain_id
+		WHERE `+where+` AND mb.status='active' AND d.status='active' LIMIT 1`, args...)
+	return a.scanLoginUser(ctx, row)
+}
+
+func (a *App) scanLoginUser(ctx context.Context, row *sql.Row) (*User, string, error) {
 	var u User
 	var passwordHash string
 	var disabled, twoFactorEnabled int
 	var mailboxLimitOverride sql.NullInt64
 	var created string
 	if err := row.Scan(&u.ID, &u.LoginName, &u.Email, &u.DisplayName, &u.Role, &passwordHash, &disabled, &twoFactorEnabled, &mailboxLimitOverride, &created); err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nil, "", err
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, "", errNotFound
 		}
-		mailboxWhere := "mb.address=?"
-		if !strings.Contains(loginName, "@") {
-			mailboxWhere = `mb.local_part=? AND 1=(SELECT COUNT(*) FROM mailboxes candidate JOIN domains candidate_domain ON candidate_domain.id=candidate.domain_id WHERE candidate.local_part=? AND candidate.status='active' AND candidate_domain.status='active')`
-		}
-		query := `SELECT u.id,u.login_name,u.email,u.display_name,u.role,mb.password_hash,u.disabled,u.two_factor_enabled,u.mailbox_limit_override,u.created_at
-			FROM mailboxes mb JOIN users u ON u.id=mb.user_id JOIN domains d ON d.id=mb.domain_id
-			WHERE ` + mailboxWhere + ` AND mb.status='active' AND d.status='active' LIMIT 1`
-		if strings.Contains(loginName, "@") {
-			row = a.db.QueryRowContext(ctx, query, loginName)
-		} else {
-			row = a.db.QueryRowContext(ctx, query, loginName, loginName)
-		}
-		if err := row.Scan(&u.ID, &u.LoginName, &u.Email, &u.DisplayName, &u.Role, &passwordHash, &disabled, &twoFactorEnabled, &mailboxLimitOverride, &created); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, "", errNotFound
-			}
-			return nil, "", err
-		}
+		return nil, "", err
 	}
 	u.Disabled = intBool(disabled)
 	u.TwoFactorEnabled = intBool(twoFactorEnabled)

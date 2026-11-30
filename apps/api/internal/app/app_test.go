@@ -1817,6 +1817,9 @@ func TestBoundMailboxAddressCanLoginWithMailboxPassword(t *testing.T) {
 	if code := accountClient.do("POST", "/api/auth/login", map[string]string{"loginName": "miki", "password": "AccountPassword123!"}, nil); code != http.StatusOK {
 		t.Fatalf("account login code=%d", code)
 	}
+	if code := (&testClient{t: t, server: ts}).do("POST", "/api/auth/login", map[string]string{"loginName": " MIKI ", "password": "MailboxPassword123!"}, nil); code != http.StatusOK {
+		t.Fatalf("same-owner mailbox password with short login code=%d", code)
+	}
 	mailboxClient := &testClient{t: t, server: ts}
 	var login struct {
 		User User `json:"user"`
@@ -1838,6 +1841,9 @@ func TestBoundMailboxAddressCanLoginWithMailboxPassword(t *testing.T) {
 	disabledMailboxClient := &testClient{t: t, server: ts}
 	if code := disabledMailboxClient.do("POST", "/api/auth/login", map[string]string{"loginName": mailbox.Address, "password": "MailboxPassword123!"}, nil); code != http.StatusUnauthorized {
 		t.Fatalf("disabled mailbox login code=%d", code)
+	}
+	if code := disabledMailboxClient.do("POST", "/api/auth/login", map[string]string{"loginName": "miki", "password": "MailboxPassword123!"}, nil); code != http.StatusUnauthorized {
+		t.Fatalf("disabled mailbox password with short login code=%d", code)
 	}
 }
 
@@ -1884,6 +1890,56 @@ func TestAmbiguousMailboxLocalPartCannotLogin(t *testing.T) {
 	if code := (&testClient{t: t, server: ts}).do("POST", "/api/auth/login", map[string]string{"loginName": "shared-name", "password": "MailboxPassword123!"}, nil); code != http.StatusUnauthorized {
 		t.Fatalf("ambiguous local-part login code=%d", code)
 	}
+}
+
+func TestShortLoginKeepsTheAccountBoundary(t *testing.T) {
+	a := newTestApp(t)
+	ts := httptest.NewServer(a.Router())
+	defer ts.Close()
+	admin := &testClient{t: t, server: ts}
+	if code := admin.do("POST", "/api/auth/login", map[string]string{"loginName": "admin", "password": "ChangeMe123!"}, nil); code != http.StatusOK {
+		t.Fatalf("admin login code=%d", code)
+	}
+	domain := mustDefaultDomainID(t, a)
+	mailbox := createTestMailbox(t, admin, domain, "miki", "Miki", "OriginalPassword123!", nil)
+	hash, err := bcrypt.GenerateFromPassword([]byte("MailboxPassword123!"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(`UPDATE mailboxes SET password_hash=? WHERE id=?`, string(hash), mailbox.ID); err != nil {
+		t.Fatal(err)
+	}
+	login := func(name, password string, want int, expectedUser string) {
+		t.Helper()
+		client := &testClient{t: t, server: ts}
+		var out struct{ User User }
+		if code := client.do("POST", "/api/auth/login", map[string]string{"loginName": name, "password": password}, &out); code != want || out.User.ID != expectedUser {
+			t.Fatalf("login %q code=%d user=%q, want %d / %q", name, code, out.User.ID, want, expectedUser)
+		}
+	}
+	login(mailbox.Address, "OriginalPassword123!", http.StatusOK, mailbox.UserID)
+	login("miki", "OriginalPassword123!", http.StatusOK, mailbox.UserID)
+	login("miki", "MailboxPassword123!", http.StatusOK, mailbox.UserID)
+	short := createTestMailbox(t, admin, domain, "x", "One-letter mailbox", "MailboxPassword789!", nil)
+	login("x", "MailboxPassword789!", http.StatusOK, short.UserID)
+	if _, err := a.db.Exec(`UPDATE users SET two_factor_enabled=1 WHERE id=?`, mailbox.UserID); err != nil {
+		t.Fatal(err)
+	}
+	client := &testClient{t: t, server: ts}
+	var challenge struct {
+		TwoFactorRequired bool   `json:"twoFactorRequired"`
+		ChallengeToken    string `json:"challengeToken"`
+	}
+	if code := client.do("POST", "/api/auth/login", map[string]string{"loginName": "miki", "password": "MailboxPassword123!"}, &challenge); code != http.StatusOK || !challenge.TwoFactorRequired || challenge.ChallengeToken == "" || client.cookie != nil {
+		t.Fatalf("short mailbox login skipped 2FA: status=%d challenge issued=%t session issued=%t", code, challenge.ChallengeToken != "", client.cookie != nil)
+	}
+	var other AdminUser
+	if code := admin.do("POST", "/api/admin/users", map[string]any{"loginName": "miki", "displayName": "Other user", "role": "user", "password": "OtherPassword123!"}, &other); code != http.StatusCreated {
+		t.Fatalf("create colliding user code=%d", code)
+	}
+	login("miki", "OtherPassword123!", http.StatusOK, other.ID)
+	login("miki", "OriginalPassword123!", http.StatusUnauthorized, "")
+	login("miki", "MailboxPassword123!", http.StatusUnauthorized, "")
 }
 
 func TestUserCanSelectMultipleMailboxes(t *testing.T) {

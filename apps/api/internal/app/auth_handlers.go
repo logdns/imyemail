@@ -56,23 +56,19 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusUnauthorized, "人机验证失败，请重试")
 		return
 	}
-	var loginName string
-	var err error
-	if strings.TrimSpace(req.LoginName) != "" {
-		loginName, err = cleanLoginName(req.LoginName)
-	} else {
-		loginName, err = cleanLoginName(req.Email)
+	identifier := req.LoginName
+	if strings.TrimSpace(identifier) == "" {
+		identifier = req.Email
 	}
-	if err != nil {
+	loginName := normalizeLoginName(identifier)
+	// Mailbox prefixes can be one character, even though account names cannot.
+	singleCharacterMailbox := len(loginName) == 1 && !strings.Contains(loginName, "@")
+	if _, err := cleanLoginName(loginName); err != nil && !singleCharacterMailbox {
 		respondError(w, http.StatusUnauthorized, "账号或密码错误")
 		return
 	}
-	user, passwordHash, err := a.userByEmail(r.Context(), loginName)
-	if err != nil || user.Disabled {
-		respondError(w, http.StatusUnauthorized, "账号或密码错误")
-		return
-	}
-	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(req.Password)); err != nil {
+	user := a.authenticateLogin(r, loginName, req.Password)
+	if user == nil {
 		respondError(w, http.StatusUnauthorized, "账号或密码错误")
 		return
 	}
@@ -90,6 +86,41 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"user": user})
+}
+
+func (a *App) authenticateLogin(r *http.Request, loginName, password string) *User {
+	ctx := r.Context()
+	account, accountHash, err := a.accountLoginUser(ctx, loginName)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return nil
+	}
+	if account != nil {
+		if account.Disabled {
+			return nil
+		}
+		if bcrypt.CompareHashAndPassword([]byte(accountHash), []byte(password)) == nil {
+			return account
+		}
+		if strings.Contains(loginName, "@") {
+			return nil
+		}
+	}
+	owner, mailboxHash, err := a.mailboxLoginUser(ctx, loginName)
+	if err != nil || owner.Disabled || (account != nil && account.ID != owner.ID) {
+		return nil
+	}
+	if bcrypt.CompareHashAndPassword([]byte(mailboxHash), []byte(password)) == nil {
+		return owner
+	}
+	// Mailbox-created accounts may still store the full address as their login name.
+	// Accept that account password only for its own matching mailbox prefix.
+	if local, _, ok := strings.Cut(owner.LoginName, "@"); account == nil && ok && local == loginName {
+		registered, hash, err := a.accountLoginUser(ctx, owner.LoginName)
+		if err == nil && registered.ID == owner.ID && !registered.Disabled && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil {
+			return registered
+		}
+	}
+	return nil
 }
 
 func (a *App) handleRegister(w http.ResponseWriter, r *http.Request) {

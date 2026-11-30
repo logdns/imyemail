@@ -1,5 +1,7 @@
 import * as React from "react"
-import { AIMailAssistant } from "@/components/ai-mail-assistant"
+import { createPortal } from "react-dom"
+import { AIMailAssistant, CFCloudMailAssistant } from "@/components/ai-mail-assistant"
+import { CFCloudAccountMenu, MailboxAvatar } from "@/components/cf-cloud-account-menu"
 import DOMPurify from "dompurify"
 import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Node, mergeAttributes, type Editor } from "@tiptap/core"
@@ -12,7 +14,7 @@ import TextAlign from "@tiptap/extension-text-align"
 import Placeholder from "@tiptap/extension-placeholder"
 import { BackgroundColor, Color, FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style"
 import { useNavigate } from "react-router-dom"
-import { AlignCenter, AlignLeft, AlignRight, Archive, ArrowLeft, Ban, Bell, Bold, Calendar, Contact, Menu, Check, ChevronDown, Clock3, Code2, Copy, Download, Ellipsis, Eraser, Eye, FileText, Folder, Forward, Highlighter, History, Image, Inbox, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, LogOut, Mail, MailCheck, MailQuestion, Moon, PanelLeftOpen, Paperclip, PencilLine, Plus, Quote, Redo2, RefreshCcw, Reply, RotateCcw, Search, Send, Settings, ShieldCheck, Signature, SlidersHorizontal, Smile, Star, Strikethrough, Sun, Tag, Trash2, Type, Underline, Undo2, Upload, UserRoundCog, X } from "lucide-react"
+import { AlignCenter, AlignLeft, AlignRight, Archive, ArrowLeft, Ban, Bell, Bold, Calendar, Contact, Menu, Check, ChevronDown, Clock3, Code2, Copy, CircleAlert, Download, Ellipsis, Eraser, Eye, FileText, Folder, FolderInput, Forward, Highlighter, History, Image, Inbox, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, LogOut, Mail, MailCheck, MailOpen, MailQuestion, Moon, PanelLeftOpen, Paperclip, PencilLine, Plus, Printer, Quote, Redo2, RefreshCcw, Reply, RotateCcw, Search, Send, Settings, ShieldCheck, Signature, SlidersHorizontal, Smile, Star, Strikethrough, Sun, Tag, Trash2, Type, Underline, Undo2, Upload, UserRoundCog, X } from "lucide-react"
 import { api, ExternalImapAccount, ExternalImapFolder, ListResponse, Mailbox, MailFolder, MailLabel, MailMessage, MailSearchParams, SendPayload, DraftPayload, ScheduledSend, SendQueueItem, SendQueueAuditEvent, SendQueueStatus, PermissionLimits } from "@/lib/api"
 import { cn, decodeMimeHeader, formatBytes, formatDate, formatDateTime, generateLabelColor } from "@/lib/utils"
 import { applyTheme, getInitialTheme } from "@/lib/theme"
@@ -25,7 +27,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Label } from "@/components/ui/label"
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
@@ -198,6 +200,7 @@ export function MailPage() {
   const isAllMailboxSelected = selectedMailboxId === "all"
   const activeMailboxId = selectedMailboxId === "all" ? "all" : selectedMailbox?.id || ""
   const selectedComposeMailbox = selectedMailbox || (isAllMailboxSelected ? mailboxList.data?.items?.[0] : undefined)
+  const composeMailbox = mailboxList.data?.items.find((mailbox) => mailbox.id === composeDraft?.mailboxId) || selectedComposeMailbox
   const hasMailboxes = (mailboxList.data?.items.length || 0) > 0
   const folders = useQuery({ queryKey: ["folders", activeMailboxId], queryFn: () => api.folders(activeMailboxId), enabled: !!activeMailboxId && canReadMail })
   const labels = useQuery({ queryKey: ["labels", activeMailboxId], queryFn: () => api.labels(activeMailboxId), enabled: !!activeMailboxId && (canReadMail || canManageLabels) })
@@ -329,39 +332,23 @@ export function MailPage() {
     },
     onError: (error) => toast({ title: "操作失败", description: error.message }),
   })
+  const refreshMessageLabels = async (id: string, nextLabels: MailLabel[]) => {
+    qc.setQueriesData<MailMessage>({ queryKey: ["message", id], predicate: (query) => query.queryKey[2] !== "external" },
+      (message) => message && { ...message, labels: nextLabels })
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["messages"] }),
+      qc.invalidateQueries({ queryKey: ["labels"] }),
+    ])
+  }
   const addLabel = useMutation({
     mutationFn: ({ id, label }: { id: string; label: MailLabel }) => api.addLabel(id, { name: label.name, color: label.color }),
-    onMutate: async ({ id, label }) => {
-      await qc.cancelQueries({ queryKey: ["messages"] })
-      if (selectedId) await qc.cancelQueries({ queryKey: ["message", selectedId] })
-      const prevMessage = selectedId ? qc.getQueryData<MailMessage>(["message", selectedId]) : undefined
-      if (selectedId) qc.setQueryData<MailMessage>(["message", selectedId], (current) => current ? { ...current, labels: [...(current.labels || []), label] } : current)
-      qc.setQueriesData<InfiniteData<MailListResponse>>({ queryKey: ["messages"] }, (current) => current ? { ...current, pages: current.pages.map((page) => ({ ...page, items: (page.items || []).map((m) => m.id === id ? { ...m, labels: [...(m.labels || []), label] } : m) })) } : current)
-      return { prevMessage }
-    },
-    onError: (_error, _vars, context) => {
-      if (selectedId && context?.prevMessage) qc.setQueryData(["message", selectedId], context.prevMessage)
-      qc.invalidateQueries({ queryKey: ["messages"] })
-      toast({ title: "添加标签失败" })
-    },
-    onSettled: () => { qc.invalidateQueries({ queryKey: ["messages"] }); qc.invalidateQueries({ queryKey: ["labels"] }) },
+    onSuccess: ({ labels }, { id }) => refreshMessageLabels(id, labels),
+    onError: () => toast({ title: "添加标签失败" }),
   })
   const removeLabel = useMutation({
     mutationFn: ({ id, labelId }: { id: string; labelId: string }) => api.removeLabel(id, labelId),
-    onMutate: async ({ id, labelId }) => {
-      await qc.cancelQueries({ queryKey: ["messages"] })
-      if (selectedId) await qc.cancelQueries({ queryKey: ["message", selectedId] })
-      const prevMessage = selectedId ? qc.getQueryData<MailMessage>(["message", selectedId]) : undefined
-      if (selectedId) qc.setQueryData<MailMessage>(["message", selectedId], (current) => current ? { ...current, labels: (current.labels || []).filter((l) => l.id !== labelId) } : current)
-      qc.setQueriesData<InfiniteData<MailListResponse>>({ queryKey: ["messages"] }, (current) => current ? { ...current, pages: current.pages.map((page) => ({ ...page, items: (page.items || []).map((m) => m.id === id ? { ...m, labels: (m.labels || []).filter((l) => l.id !== labelId) } : m) })) } : current)
-      return { prevMessage }
-    },
-    onError: (_error, _vars, context) => {
-      if (selectedId && context?.prevMessage) qc.setQueryData(["message", selectedId], context.prevMessage)
-      qc.invalidateQueries({ queryKey: ["messages"] })
-      toast({ title: "移除标签失败" })
-    },
-    onSettled: () => { qc.invalidateQueries({ queryKey: ["messages"] }); qc.invalidateQueries({ queryKey: ["labels"] }) },
+    onSuccess: ({ labels }, { id }) => refreshMessageLabels(id, labels),
+    onError: () => toast({ title: "移除标签失败" }),
   })
   const createLabel = useMutation({
     mutationFn: (name: string) => api.createLabel({ mailboxId: activeMailboxId, name }),
@@ -424,7 +411,15 @@ export function MailPage() {
     },
     onError: (error) => toast({ title: "删除失败", description: error.message }),
   })
-  const move = useMutation({ mutationFn: ({ id, folder }: { id: string; folder: string }) => moveLocalMessage(id, folder), onSuccess: async () => { setSelectedId(null); await qc.invalidateQueries({ queryKey: ["messages"] }); await qc.invalidateQueries({ queryKey: ["folders"] }); await qc.invalidateQueries({ queryKey: ["mailboxes"] }); await qc.invalidateQueries({ queryKey: ["mail-stats"] }); await qc.invalidateQueries({ queryKey: ["labels"] }); toast({ title: "已移动" }) } })
+  const move = useMutation({
+    mutationFn: ({ id, folder }: { id: string; folder: string }) => moveLocalMessage(id, folder),
+    onSuccess: async (_, { id }) => {
+      setSelectedId((current) => current === id ? null : current)
+      await Promise.all(["messages", "folders", "mailboxes", "mail-stats", "labels"].map((key) => qc.invalidateQueries({ queryKey: [key] })))
+      toast({ title: "已移动" })
+    },
+    onError: (error) => toast({ title: "移动邮件失败", description: error.message }),
+  })
   const cancelScheduledSend = useMutation({
     mutationFn: (item: ScheduledSend) => api.cancelScheduledSend(item.id),
     onMutate: (item) => setCancelingScheduledId(item.id),
@@ -804,11 +799,11 @@ export function MailPage() {
   }
   function openReply(message: MailMessage, aiText?: string) {
     if (!canSendMail) return
-    openCompose({ key: `reply-${message.id}-${Date.now()}`, to: message.from, subject: withPrefix(message.subject, "Re:"), text: aiText ? `${aiText}\n\n${quoteMessage(message)}` : quoteMessage(message) })
+    openCompose({ key: `reply-${message.id}-${Date.now()}`, mailboxId: message.mailboxId, to: message.from, subject: withPrefix(message.subject, "Re:"), text: aiText ? `${aiText}\n\n${quoteMessage(message)}` : quoteMessage(message) })
   }
   function openForward(message: MailMessage) {
     if (!canSendMail) return
-    openCompose({ key: `forward-${message.id}-${Date.now()}`, subject: withPrefix(message.subject, "Fwd:"), text: quoteMessage(message) })
+    openCompose({ key: `forward-${message.id}-${Date.now()}`, mailboxId: message.mailboxId, subject: withPrefix(message.subject, "Fwd:"), text: quoteMessage(message) })
   }
   async function openDraft(message: MailMessage) {
     if (!canManageDrafts) return
@@ -1515,7 +1510,6 @@ export function MailPage() {
       {cfCloud ? <SidebarFooter className="cf-sidebar-footer">
         {hasPermission(user, "mail.contacts.manage") && <Button variant="ghost" title="联系人管理" aria-label="联系人管理" onClick={() => navigate("/profile?tab=contacts")}><Contact />{!sidebarCollapsed && "联系人管理"}</Button>}
         {user?.role === "admin" && <Button variant="ghost" title="管理后台" aria-label="管理后台" onClick={() => navigate("/admin")}><ShieldCheck />{!sidebarCollapsed && "管理后台"}</Button>}
-        {mailboxControls}
       </SidebarFooter> : <SidebarFooter className={cn("border-t p-2", sidebarCollapsed ? "items-center" : "gap-1")}>
         <Button type="button" variant="ghost" size={sidebarCollapsed ? "icon" : "sm"} className={cn("h-9", !sidebarCollapsed && "w-full justify-start gap-2")} onClick={logout} title="切换账户">
           <UserRoundCog className="h-4 w-4" />
@@ -1594,6 +1588,11 @@ export function MailPage() {
   ) : cfCloud || compactMailLayout ? (
     <CompactMailView
       cfCloud={cfCloud}
+      readerActions={cfCloud ? {
+        canToggleRead: canOrganizeMail && mailView !== "unknown",
+        movePending: move.isPending || del.isPending,
+        onMove: (message, target) => move.mutate({ id: message.id, folder: target }),
+      } : undefined}
       folderTools={cfCloud && canOrganizeMail && mailView !== "external" && mailView !== "unknown" ? <BulkActionToolbar deleteAction={bulkDeleteAction} pending={bulkPending} currentFolder={folder} folders={folders.data?.items || []} readAction={bulkReadAction} onAction={runBulkAction} onMoveToFolder={runBulkMoveToFolder} /> : undefined}
       title={viewTitle}
       icon={mailView === "label" && selectedLabel ? <Badge variant="outline" className="gap-1.5 rounded-md font-normal"><span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: generateLabelColor(selectedLabel.name).backgroundColor }} />{selectedLabel.name}</Badge> : undefined}
@@ -1796,7 +1795,44 @@ export function MailPage() {
                 {isTransferView && <Button variant="ghost" size="icon" aria-label="高级搜索" title="高级搜索" aria-expanded={advancedSearchOpen} onClick={toggleAdvancedSearch}><SlidersHorizontal /></Button>}
                 {advancedSearchOpen && isTransferView && <AdvancedSearchPanel draft={advancedSearchDraft} onDraftChange={setAdvancedSearchDraft} onSubmit={applyAdvancedSearch} onClear={clearAdvancedSearch} />}
               </div>}
-              <div className="cf-account">{accountControls}</div>
+              <div className="cf-account">
+                <Button type="button" variant="ghost" size="icon" className="cf-topbar-settings" aria-label="账户设置" title="账户设置" onClick={openSettings}><Settings /></Button>
+                <CFCloudMailAssistant
+                  message={mailView === "unknown" ? undefined : selected}
+                  canAccess={canAccessMail}
+                  canRead={canReadMail}
+                  canCompose={canSendMail && !!selectedComposeMailbox}
+                  canReply={canSendMail && !!selectedComposeMailbox}
+                  onCompose={(text) => openCompose({ key: `ai-${Date.now()}`, text })}
+                  onReply={openReply}
+                />
+                <CFCloudAccountMenu
+                  account={user?.email || user?.loginName || "imyemail"}
+                  mailboxes={[
+                    ...(mailboxList.data?.items || []).map((mailbox) => ({ id: mailbox.id, name: cleanAccountName(mailbox.displayName, mailbox.address), address: mailbox.address })),
+                    ...(externalMailAccounts.data?.items || []).map((account) => ({ id: account.id, name: account.name || externalAccountLabel(account), address: externalAccountLabel(account), external: true })),
+                  ]}
+                  current={selectedExternalAccount?.id || activeMailboxId}
+                  loading={canAccessMail && mailboxList.isPending}
+                  failed={mailboxList.isError || externalMailAccounts.isError}
+                  onSelect={(id) => {
+                    setQuery("")
+                    clearAdvancedSearch()
+                    setAdvancedSearchOpen(false)
+                    const external = externalMailAccounts.data?.items.find((account) => account.id === id)
+                    if (external) openExternalFolder(external)
+                    else switchMailbox(id)
+                  }}
+                  onCopy={selectedMailbox && !selectedExternalAccount ? copyCurrentMailbox : undefined}
+                  onManage={canAccessMail || hasPermission(user, "mail.mailboxes.apply") ? () => navigate("/profile?tab=mailboxes") : undefined}
+                  darkMode={darkMode}
+                  onToggleTheme={() => setDarkMode((value) => !value)}
+                  language={language}
+                  onLanguageChange={setLanguage}
+                  onSettings={isMobile ? openSettings : undefined}
+                  onLogout={logout}
+                />
+              </div>
             </header>
             {!isMobile && <nav id="cf-navigation" className="cf-navigation" aria-label="邮箱导航">{sidebarContent}</nav>}
             <section className="cf-mail-surface">
@@ -1804,7 +1840,7 @@ export function MailPage() {
               {advancedSearchChips.length > 0 && isTransferView && <div className="flex flex-wrap gap-1 border-b px-4 py-2">{advancedSearchChips.map(chip => <SearchFilterChip key={chip.key} label={chip.label} onRemove={() => removeAdvancedSearchFilter(chip.key)} />)}</div>}
               {contentView}
             </section>
-            {isMobile && canSendMail && <Button className="cf-compose-fab" disabled={!selectedComposeMailbox} onClick={() => openCompose()}><PencilLine />写邮件</Button>}
+            {isMobile && !selectedId && canSendMail && <Button className="cf-compose-fab" disabled={!selectedComposeMailbox} onClick={() => openCompose()}><PencilLine />写邮件</Button>}
           </div>
         ) : isMobile ? (
           <div className="flex h-full min-h-0 flex-col">
@@ -1843,7 +1879,7 @@ export function MailPage() {
         )}
       </SidebarProvider>
 
-      <ComposeDialog mailbox={selectedComposeMailbox} open={composeOpen} draft={composeDraft} limits={user?.limits} canSend={canSendMail} canManageDrafts={canManageDrafts} canSchedule={canScheduleMail} canManageSignatures={canManageSignatures} onOpenChange={(open) => { setComposeOpen(open); if (!open) setComposeDraft(undefined) }} onSent={() => { setComposeOpen(false); setComposeDraft(undefined); qc.invalidateQueries({ queryKey: ["messages"] }); qc.invalidateQueries({ queryKey: ["folders"] }); qc.invalidateQueries({ queryKey: ["mail-stats"] }); qc.invalidateQueries({ queryKey: ["labels"] }); qc.invalidateQueries({ queryKey: ["scheduled-sends"] }); qc.invalidateQueries({ queryKey: ["send-queue"] }) }} />
+      <ComposeDialog mailbox={composeMailbox} open={composeOpen} draft={composeDraft} limits={user?.limits} canSend={canSendMail} canManageDrafts={canManageDrafts} canSchedule={canScheduleMail} canManageSignatures={canManageSignatures} onOpenChange={(open) => { setComposeOpen(open); if (!open) setComposeDraft(undefined) }} onSent={() => { setComposeOpen(false); setComposeDraft(undefined); qc.invalidateQueries({ queryKey: ["messages"] }); qc.invalidateQueries({ queryKey: ["folders"] }); qc.invalidateQueries({ queryKey: ["mail-stats"] }); qc.invalidateQueries({ queryKey: ["labels"] }); qc.invalidateQueries({ queryKey: ["scheduled-sends"] }); qc.invalidateQueries({ queryKey: ["send-queue"] }) }} />
       <Input ref={mailImportInputRef} type="file" accept=".eml,.mbox,message/rfc822,application/mbox" multiple className="hidden" onChange={importSelectedMailFiles} />
       <SendQueueAuditDialog
         open={!!sendQueueAuditId}
@@ -2771,8 +2807,15 @@ function CreateFolderDialog({ open, pending, onOpenChange, onCreate }: { open: b
   )
 }
 
+type CFReaderActions = {
+  canToggleRead: boolean
+  movePending: boolean
+  onMove: (message: MailMessage, target: string) => void
+}
+
 function CompactMailView({
   cfCloud,
+  readerActions,
   folderTools,
   title,
   icon,
@@ -2817,6 +2860,7 @@ function CompactMailView({
   tools,
 }: {
   cfCloud: boolean
+  readerActions?: CFReaderActions
   folderTools?: React.ReactNode
   title: string
   icon?: React.ReactNode
@@ -2868,6 +2912,7 @@ function CompactMailView({
     return (
       <CompactMessageDetail
         cfCloud={cfCloud}
+        readerActions={readerActions}
         selected={selected}
         loading={detailLoading}
         labels={labels}
@@ -2936,6 +2981,7 @@ function CompactMailView({
 
 function CompactMessageDetail({
   cfCloud,
+  readerActions,
   selected,
   loading,
   labels,
@@ -2960,6 +3006,7 @@ function CompactMessageDetail({
   language,
 }: {
   cfCloud: boolean
+  readerActions?: CFReaderActions
   selected?: MailMessage
   loading: boolean
   labels: MailLabel[]
@@ -2986,7 +3033,7 @@ function CompactMessageDetail({
   const messageMeta = selected && (
     <MessageMetaPanel
       message={selected}
-      {...(canManageLabels ? { availableLabels: labels, onAddLabel: (label: MailLabel) => onAddLabel(selected, label), onRemoveLabel: (labelId: string) => onRemoveLabel(selected, labelId), labelPending } : {})}
+      {...(!cfCloud && canManageLabels ? { availableLabels: labels, onAddLabel: (label: MailLabel) => onAddLabel(selected, label), onRemoveLabel: (labelId: string) => onRemoveLabel(selected, labelId), labelPending } : {})}
     />
   )
   return (
@@ -3028,18 +3075,13 @@ function CompactMessageDetail({
             </DropdownMenu>
           )}
         </div>
-        {cfCloud && <div className="cf-reader-toolbar">
-          <Button variant="ghost" size="icon" aria-label="返回列表" title="返回列表" onClick={onBack}><ArrowLeft /></Button>
-          {selected && canOrganize && <>
-            <Button variant="ghost" size="icon" aria-label={selected.folder === "Archive" ? "取消归档" : "归档"} title={selected.folder === "Archive" ? "取消归档" : "归档"} onClick={() => onArchive(selected)}><Archive /></Button>
-            <Button variant="ghost" size="icon" aria-label={selected.folder === "Trash" ? "彻底删除" : "删除"} title={selected.folder === "Trash" ? "彻底删除" : "删除"} onClick={() => onDelete(selected)}><Trash2 /></Button>
-            <Button variant="ghost" size="icon" aria-label={selected.isRead ? "标为未读" : "标为已读"} title={selected.isRead ? "标为未读" : "标为已读"} onClick={() => onToggleRead(selected)}><Mail /></Button>
-          </>}
-          {selected?.sendQueueId && <Button variant="ghost" size="icon" aria-label="投递时间线" title="投递时间线" onClick={() => onSendTimeline(selected)}><History /></Button>}
-          {selected?.folder === "Drafts" && <Button variant="ghost" size="sm" onClick={() => onSelect(selected.id)}><PencilLine />编辑草稿</Button>}
-          <Button className="ml-auto" variant="ghost" size="icon" disabled={!previousMessage} aria-label="上一封" title="上一封" onClick={() => previousMessage && onSelect(previousMessage.id)}><ArrowLeft /></Button>
-          <Button variant="ghost" size="icon" disabled={!nextMessage} aria-label="下一封" title="下一封" onClick={() => nextMessage && onSelect(nextMessage.id)}><ArrowLeft className="rotate-180" /></Button>
-        </div>}
+        {cfCloud && readerActions && <CFCloudReaderToolbar
+          actions={readerActions} message={selected} labelPending={labelPending}
+          canOrganize={canOrganize} canManageLabels={canManageLabels}
+          previousMessage={previousMessage} nextMessage={nextMessage} onBack={onBack} onSelect={onSelect}
+          onArchive={onArchive} onDelete={onDelete} onToggleRead={onToggleRead} onStar={onStar}
+          onAddLabel={onAddLabel} onRemoveLabel={onRemoveLabel} onSendTimeline={onSendTimeline}
+        />}
         <div className={cn("hidden min-h-10 items-center justify-between gap-3", !cfCloud && "sm:flex")}>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4" />返回</Button>
@@ -3067,24 +3109,25 @@ function CompactMessageDetail({
         {!loading && !selected && <div className="grid flex-1 place-items-center text-sm text-muted-foreground">邮件不存在</div>}
         {selected && (
           <ScrollArea className="min-h-0 flex-1">
-            <div className="w-full px-4 py-4 sm:px-8 sm:py-6">
-              <div className="space-y-5 border-b pb-5">
-                <div className="flex items-start gap-3">
-                  <h1 className="min-w-0 flex-1 break-words text-xl font-semibold tracking-tight sm:text-2xl" data-imyemail-i18n-ignore>{selected.subject}</h1>
+            <div className={cn("w-full", cfCloud ? "cf-reader-content" : "px-4 py-4 sm:px-8 sm:py-6")}>
+              <div className={cfCloud ? undefined : "space-y-5 border-b pb-5"}>
+                <div className={cn("flex items-start gap-3", cfCloud && "cf-reader-subject")}>
+                  <h1 className={cn("min-w-0 break-words text-xl font-semibold tracking-tight sm:text-2xl", !cfCloud && "flex-1")} data-imyemail-i18n-ignore>{selected.subject || "无主题"}</h1>
+                  {cfCloud && selected.labels?.map((label) => <MailLabelBadge key={label.id} label={label} />)}
                   {canOrganize && <Button type="button" variant="ghost" size="icon" aria-label={selected.isStarred ? "取消星标" : "添加星标"} className="text-muted-foreground hover:text-yellow-500" onClick={() => onStar(selected)}>
                     <Star className={cn("h-5 w-5", selected.isStarred && "fill-yellow-400 text-yellow-500")} />
                   </Button>}
                 </div>
                 {cfCloud ? <div className="cf-sender">
-                  <Avatar><AvatarFallback>{accountInitial(senderDisplayName(selected), senderAddress(selected))}</AvatarFallback></Avatar>
+                  <MailboxAvatar name={senderDisplayName(selected)} address={senderAddress(selected)} />
                   <div className="min-w-0 flex-1">
                     <div className="cf-sender-line"><strong data-imyemail-i18n-ignore>{senderDisplayName(selected)}</strong><span data-imyemail-i18n-ignore>{senderAddress(selected)}</span><time>{formatDateTime(selected.receivedAt)}</time></div>
-                    <details key={selected.id}><summary><span>收件人</span> <span data-imyemail-i18n-ignore>{cleanAddressList(selected.to).join(", ")}</span></summary>{messageMeta}</details>
+                    <details key={selected.id} className="cf-sender-details"><summary><span>收件人</span> <span className="truncate" data-imyemail-i18n-ignore>{cleanAddressList(selected.to).join(", ")}</span><ChevronDown aria-hidden="true" /></summary>{messageMeta}</details>
                   </div>
                 </div> : messageMeta}
               </div>
               <div className="mail-reader-body py-6 sm:py-8">
-                <TranslatableMailBody message={selected} language={language} onAIReply={(text) => onReply(selected, text)} />
+                <TranslatableMailBody message={selected} language={language} onAIReply={(text) => onReply(selected, text)} cfCloud={cfCloud} />
                 {selected.attachments && selected.attachments.length > 0 && <div className="mail-attachments mt-8 rounded-lg border p-4"><div className="mb-3 font-medium">附件</div><div className="space-y-2">{selected.attachments.map((a) => canDownloadAttachments ? <a className="flex flex-col gap-1 rounded-md border p-3 text-sm hover:bg-accent sm:flex-row sm:items-center sm:justify-between" href={attachmentHref(selected, a.id)} key={a.id}><span className="flex min-w-0 items-center gap-2" data-imyemail-i18n-ignore><Paperclip className="h-4 w-4 shrink-0" /><span className="truncate">{a.filename}</span></span><span className="text-muted-foreground">{formatBytes(a.sizeBytes)}</span></a> : <div className="flex flex-col gap-1 rounded-md border p-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between" key={a.id}><span className="flex min-w-0 items-center gap-2" data-imyemail-i18n-ignore><Paperclip className="h-4 w-4 shrink-0" /><span className="truncate">{a.filename}</span></span><span>{formatBytes(a.sizeBytes)}</span></div>)}</div></div>}
                 {cfCloud && canSend && selected.folder !== "Drafts" && <div className="cf-reply-actions">
                   <Button variant="outline" onClick={() => onReply(selected)}><Reply />回复</Button>
@@ -3094,13 +3137,109 @@ function CompactMessageDetail({
             </div>
           </ScrollArea>
         )}
+        {cfCloud && selected && <PrintableMail message={selected} />}
     </div>
   )
 }
 
+function CFCloudReaderToolbar({ actions, message, labelPending, canOrganize, canManageLabels, previousMessage, nextMessage, onBack, onSelect, onArchive, onDelete, onToggleRead, onStar, onAddLabel, onRemoveLabel, onSendTimeline }: {
+  actions: CFReaderActions
+  message?: MailMessage
+  labelPending: boolean
+  canOrganize: boolean
+  canManageLabels: boolean
+  previousMessage?: MailMessage
+  nextMessage?: MailMessage
+  onBack: () => void
+  onSelect: (id: string) => void
+  onArchive: (message: MailMessage) => void
+  onDelete: (message: MailMessage) => void
+  onToggleRead: (message: MailMessage) => void
+  onStar: (message: MailMessage) => void
+  onAddLabel: (message: MailMessage, label: MailLabel) => void
+  onRemoveLabel: (message: MailMessage, labelId: string) => void
+  onSendTimeline: (message: MailMessage) => void
+}) {
+  const mailboxId = message?.mailboxId || ""
+  const folders = useQuery({ queryKey: ["folders", mailboxId], queryFn: () => api.folders(mailboxId), enabled: !!mailboxId && canOrganize })
+  const labels = useQuery({ queryKey: ["labels", mailboxId], queryFn: () => api.labels(mailboxId), enabled: !!mailboxId && canManageLabels })
+  const destinations = folders.data?.items.filter((item) => item.name !== message?.folder) || []
+  const availableLabels = labels.data?.items || []
+  const inSpam = message?.folder === "Spam"
+  const archiveLabel = message?.folder === "Archive" ? "取消归档" : "归档"
+  const deleteLabel = message?.folder === "Trash" ? "彻底删除" : "删除"
+  const spamLabel = inSpam ? "移回收件箱" : "移至垃圾邮件"
+  const readLabel = message?.isRead ? "标为未读" : "标为已读"
+  return <div className="cf-reader-toolbar" role="group" aria-label="邮件操作">
+    <Button variant="ghost" size="icon" aria-label="返回列表" title="返回列表" onClick={onBack}><ArrowLeft /></Button>
+    {message && <>
+      <Button variant="ghost" size="icon" aria-label="打印邮件" title="打印邮件" onClick={() => window.print()}><Printer /></Button>
+      {canOrganize && <>
+        <Button variant="ghost" size="icon" aria-label={archiveLabel} title={archiveLabel} disabled={actions.movePending} onClick={() => onArchive(message)}><Archive /></Button>
+        <Button variant="ghost" size="icon" aria-label={spamLabel} title={spamLabel} disabled={actions.movePending} onClick={() => actions.onMove(message, inSpam ? "Inbox" : "Spam")}><CircleAlert /></Button>
+        <Button variant="ghost" size="icon" aria-label={deleteLabel} title={deleteLabel} disabled={actions.movePending} onClick={() => onDelete(message)}><Trash2 /></Button>
+      </>}
+      {(actions.canToggleRead || canOrganize || canManageLabels) && <Separator orientation="vertical" className="cf-reader-divider" />}
+      {actions.canToggleRead && <Button variant="ghost" size="icon" aria-label={readLabel} title={readLabel} onClick={() => onToggleRead(message)}>{message.isRead ? <Mail /> : <MailOpen />}</Button>}
+      {canOrganize && <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="移至文件夹" title="移至文件夹" disabled={actions.movePending}><FolderInput /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="cf-reader-menu">
+          {folders.isPending && <DropdownMenuItem disabled>正在加载…</DropdownMenuItem>}
+          {folders.isError && <DropdownMenuItem disabled>文件夹加载失败</DropdownMenuItem>}
+          {folders.isSuccess && destinations.length === 0 && <DropdownMenuItem disabled>没有其他文件夹</DropdownMenuItem>}
+          {destinations.map((item) => <DropdownMenuItem key={item.id} onSelect={() => actions.onMove(message, item.name)}>
+            {folderIcons[item.role] || <Folder />}<span className="truncate" data-imyemail-i18n-ignore={!folderLabels[item.name] ? "" : undefined}>{folderLabels[item.name] || item.name}</span>
+          </DropdownMenuItem>)}
+        </DropdownMenuContent>
+      </DropdownMenu>}
+      {canManageLabels && <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="邮件标签" title="邮件标签"><Tag /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="cf-reader-menu">
+          {labels.isPending && <DropdownMenuItem disabled>正在加载…</DropdownMenuItem>}
+          {labels.isError && <DropdownMenuItem disabled>标签加载失败</DropdownMenuItem>}
+          {labels.isSuccess && availableLabels.length === 0 && <DropdownMenuItem disabled>请先在侧栏新建标签</DropdownMenuItem>}
+          {availableLabels.map((label) => {
+            const checked = message.labels?.some((item) => item.id === label.id) ?? false
+            return <DropdownMenuCheckboxItem key={label.id} disabled={labelPending} checked={checked} onSelect={(event) => event.preventDefault()} onCheckedChange={() => checked ? onRemoveLabel(message, label.id) : onAddLabel(message, label)}>
+              <span className="truncate" data-imyemail-i18n-ignore>{label.name}</span>
+            </DropdownMenuCheckboxItem>
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>}
+      {(canOrganize || message.sendQueueId || previousMessage || nextMessage) && <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="更多操作" title="更多操作"><Ellipsis /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="cf-reader-menu">
+          {canOrganize && <DropdownMenuItem onSelect={() => onStar(message)}><Star />{message.isStarred ? "取消星标" : "添加星标"}</DropdownMenuItem>}
+          {message.sendQueueId && <DropdownMenuItem onSelect={() => onSendTimeline(message)}><History />投递时间线</DropdownMenuItem>}
+          {(canOrganize || message.sendQueueId) && (previousMessage || nextMessage) && <DropdownMenuSeparator />}
+          <DropdownMenuItem disabled={!previousMessage} onSelect={() => previousMessage && onSelect(previousMessage.id)}>上一封</DropdownMenuItem>
+          <DropdownMenuItem disabled={!nextMessage} onSelect={() => nextMessage && onSelect(nextMessage.id)}>下一封</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>}
+    </>}
+    <div className="cf-reader-pagination">
+      <Button variant="ghost" size="icon" disabled={!previousMessage} aria-label="上一封" title="上一封" onClick={() => previousMessage && onSelect(previousMessage.id)}><ChevronDown className="rotate-90" /></Button>
+      <Button variant="ghost" size="icon" disabled={!nextMessage} aria-label="下一封" title="下一封" onClick={() => nextMessage && onSelect(nextMessage.id)}><ChevronDown className="-rotate-90" /></Button>
+    </div>
+  </div>
+}
 
+function PrintableMail({ message }: { message: MailMessage }) {
+  const text = React.useMemo(() => {
+    if (message.bodyText) return message.bodyText
+    const html = (message.bodyHtml || "").replace(/<br\s*\/?>|<\/(?:p|div|li|h[1-6]|tr)>/gi, "\n")
+    return stripHtml(html) || message.snippet
+  }, [message.bodyText, message.bodyHtml, message.snippet])
+  return createPortal(<article className="cf-print-message">
+    <h1 data-imyemail-i18n-ignore>{message.subject || "无主题"}</h1>
+    <p><span>发件人</span> <span data-imyemail-i18n-ignore>{message.from}</span></p>
+    <p><span>收件人</span> <span data-imyemail-i18n-ignore>{cleanAddressList(message.to).join(", ")}</span></p>
+    <p>{formatDateTime(message.receivedAt)}</p>
+    <div className="cf-print-body" data-imyemail-i18n-ignore>{text}</div>
+  </article>, document.body)
+}
 
-function TranslatableMailBody({ message, language, onAIReply }: { message: MailMessage; language: Language; onAIReply: (text: string) => void }) {
+function TranslatableMailBody({ message, language, onAIReply, cfCloud = false }: { message: MailMessage; language: Language; onAIReply: (text: string) => void; cfCloud?: boolean }) {
   const [translatedText, setTranslatedText] = React.useState("")
   const [translatedHtml, setTranslatedHtml] = React.useState("")
   const [showTranslated, setShowTranslated] = React.useState(false)
@@ -3110,6 +3249,7 @@ function TranslatableMailBody({ message, language, onAIReply }: { message: MailM
   const sourceText = React.useMemo(() => (message.bodyText || stripHtml(message.bodyHtml || message.snippet || "")).trim(), [message.bodyHtml, message.bodyText, message.snippet])
   const shouldShow = targetLanguage && (message.externalAccountId || message.mailboxId) && shouldOfferMessageTranslation(sourceText, language)
   const translatedMessage = React.useMemo<MailMessage>(() => ({ ...message, bodyText: translatedText, bodyHtml: translatedHtml }), [message, translatedHtml, translatedText])
+  const visibleMessage = translatedText && showTranslated ? translatedMessage : message
   const translate = useMutation({
     mutationFn: () => message.externalAccountId ? api.translateExternalMessage(message.externalAccountId, message.id, targetLanguage!) : api.translateMessage(message.id, targetLanguage!),
     onSuccess: (result) => {
@@ -3131,10 +3271,10 @@ function TranslatableMailBody({ message, language, onAIReply }: { message: MailM
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap gap-2 empty:hidden">
+      {!cfCloud && <div className="mb-3 flex flex-wrap gap-2 empty:hidden">
         <AIMailAssistant key={`summary-${message.externalAccountId || ""}-${message.id}`} action="summary" message={message} />
         <AIMailAssistant key={`reply-${message.externalAccountId || ""}-${message.id}`} action="reply" message={message} onApply={onAIReply} />
-      </div>
+      </div>}
       {(shouldShow || translatedText) && (
         <div className="mb-4 rounded-lg border bg-muted/30 p-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3149,9 +3289,18 @@ function TranslatableMailBody({ message, language, onAIReply }: { message: MailM
           </div>
         </div>
       )}
-      {translatedText && showTranslated ? <MailHtmlFrame message={translatedMessage} /> : <MailHtmlFrame message={message} />}
+      {cfCloud && usesPlainTextBody(visibleMessage)
+        ? <div className="cf-message-text" data-imyemail-i18n-ignore>{visibleMessage.bodyText}</div>
+        : <MailHtmlFrame message={visibleMessage} />}
     </>
   )
+}
+
+function usesPlainTextBody(message: MailMessage) {
+  if (!message.bodyHtml?.trim()) return true
+  // Maildir sync creates this exact HTML fallback for text/plain messages.
+  const escaped = (message.bodyText || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  return message.bodyHtml === `<p>${escaped.replace(/\n/g, "<br>")}</p>`
 }
 
 function normalizeTranslationLanguage(language: Language) {

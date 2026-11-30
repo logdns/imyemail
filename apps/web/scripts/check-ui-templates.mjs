@@ -125,12 +125,16 @@ for (const source of [templateSource, read("src/lib/api-types.ts"), adminPage]) 
   requireText(source, '"cf-cloud"', "cf-cloud 缺少模板注册或设置入口")
 }
 requireText(mainSource, './templates/cf-cloud.css', "cf-cloud 样式未加载")
+requireText(loginPage, 'cf-login-identity', "cf-cloud 登录页缺少品牌与表单布局")
+requireText(read("src/components/cf-cloud-account-menu.tsx"), 'DropdownMenuRadioGroup', "cf-cloud 头像菜单缺少可键盘选择的邮箱组")
+requireText(read("src/components/ai-mail-assistant.tsx"), 'cf-ai-panel', "cf-cloud 缺少 AI 侧栏")
+requireText(read("src/components/ai-mail-assistant.tsx"), 'AISettingsControls', "cf-cloud 助手需要复用站点 AI 设置表单")
 for (const anchor of ["mail-compose-trigger", "mail-search-input", "data-mail-read", "data-mail-selected"]) {
   requireText(mailPage, anchor, `邮箱缺少 cf-cloud 样式锚点 ${anchor}`)
 }
 for (const anchor of ['html[data-ui-template="cf-cloud"]', 'html.dark[data-ui-template="cf-cloud"]',
   '.template-preview.is-cf-cloud', '.cf-workspace', '.cf-search', '.cf-mail-surface', '.cf-sender', '#c2e7ff', '#d3e3fd', '[data-mail-read', '[data-mail-selected',
-  '.auth-card', '.app-page-profile', '.app-page-admin', '@media (min-width: 768px)',
+  '.auth-card', '.cf-login', '.cf-account-menu', '.cf-reader-toolbar', '.cf-ai-panel', '.cf-ai-log', '.cf-ai-composer', '.ai-settings-footer', '.app-page-profile', '.app-page-admin', '@media (min-width: 768px)',
   '@media (max-width: 767px)', 'prefers-reduced-motion', ':focus-visible']) {
   requireText(cfCss, anchor, `cf-cloud 缺少 ${anchor}`)
 }

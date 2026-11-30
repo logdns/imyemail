@@ -24,7 +24,7 @@ The [feature guide](docs/FEATURES.md) maps each capability to its UI entry and d
 
 ## Recent additions
 
-- In `v1.3.29`, select **cf-cloud** under **System settings → UI template** and save to enable a full-width inbox with top-bar search, a pale blue Compose button and a dedicated reader. It uses the existing self-hosted Go API, SQLite and Maildir. [Template guide](docs/UI-TEMPLATES.md#cf-cloud-设计来源)
+- `v1.3.30` updates the `cf-cloud` sign-in page, mailbox switcher, and message reader. Enable it under **System settings → UI template**. With site AI enabled, open the assistant from the top-bar extensions menu to ask about the current message or draft a reply. [Template guide](docs/UI-TEMPLATES.md#cf-cloud-设计来源) · [Release verification](docs/RELEASE-1.3.30.md)
 - In `v1.3.28`, select one or more messages in Trash, click the trash button, and confirm to delete them permanently. The mail stack updates Postfix to 3.11.8, Rspamd to 4.3.1 and Nginx to 1.30.8. Check the outgoing queue before updating or rolling back. [Operations guide](docs/OPERATIONS.md)
 - `v1.3.27`: fixes AI endpoint and protocol compatibility; adds model discovery, selection, manual entry, draft configuration tests, and sanitized diagnostics.
 - `v1.3.26`: adds an optional AI mail assistant, provider presets, four API protocols, custom gateways, and a synthetic connection test; patches the Rust TLS dependency. AI is disabled by default; administrators must verify model and account availability.

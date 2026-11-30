@@ -15,6 +15,7 @@ Machine-readable OpenAPI 3.1 contract: [`docs/openapi.json`](./openapi.json). Pr
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/public/settings` | 匿名读取站点名称、浏览器标题、界面模板和默认语言等公开界面配置；`defaultLanguage` 只会是 `zh-CN`、`zh-TW` 或 `en` |
+| `POST /api/auth/login` | 接受 `loginName` 和 `password`，兼容旧 `email` 字段。优先验证账户凭据。短名可匹配唯一活跃邮箱，若与显式账户登录名冲突，邮箱凭据仅在双方属于同一用户时有效。沿用站点的人机验证和账户的双因素验证 |
 | `POST /api/mail/messages/{id}/move` | 需要 `mail.messages.organize` 及邮件归属校验。传入 `{"folder":"Trash"}` 将邮件移入“已删除” |
 | `DELETE /api/mail/messages/{id}` | 需要相同权限和归属校验。服务端按邮件当前文件夹决定操作：在 Trash 中彻底删除，否则移入 Trash。跨状态重发可能导致彻底删除 |
 | `GET /api/mail/ai/status` | `mail.access`：仅返回 `{enabled}`，不包含服务商或 KEY |
@@ -23,7 +24,7 @@ Machine-readable OpenAPI 3.1 contract: [`docs/openapi.json`](./openapi.json). Pr
 | `POST /api/admin/ai/models` | `admin.settings.update`：使用当前草稿或已保存配置获取模型列表，支持手动模型回退 |
 | `POST /api/admin/ai/test` | `admin.settings.update`：使用当前草稿或已保存配置发送合成文本，成功返回 `{ok:true}`，无需启用 AI |
 | `POST /api/mail/ai/compose` | `mail.messages.send`：生成邮件正文，要求非空写作指令 |
-| `POST /api/mail/messages/{id}/ai` | `mail.messages.read` + 本人邮件归属；`reply` 额外要求 `mail.messages.send` |
+| `POST /api/mail/messages/{id}/ai` | `summary`、`reply`、`ask` 需要 `mail.messages.read` 及邮件归属。`reply` 额外需要 `mail.messages.send`，`ask` 需要提供非空问题 `instruction` |
 | `POST /api/mail/external-accounts/{id}/messages/{remoteId}/ai` | 同上，额外要求启用外部 IMAP 且账号归当前用户；正文由服务端获取 |
 | `GET /api/admin/settings` | 具备系统设置查看权限的管理员读取完整系统设置 |
 | `POST /api/admin/settings` | 具备系统设置修改权限的管理员保存系统设置；`defaultLanguage` 仅接受 `zh-CN`、`zh-TW` 或 `en` |

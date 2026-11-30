@@ -13,7 +13,9 @@ imyemail 的登录、注册、Webmail、个人中心和管理后台共用 React 
 
 ## cf-cloud 设计来源
 
-搜索和账户工具放在顶栏，左侧保留写信、文件夹和标签。收件箱用整行呈现发件人、主题、摘要和日期。打开邮件后，正文接替列表；顶部工具栏可返回、归档和删除，发件人下方可展开收件详情，正文下方可回复或转发。手机使用抽屉导航和悬浮写信按钮。[参考收件箱](https://prastavna.github.io/cfw-mailbox/) · [参考阅读页](https://prastavna.github.io/cfw-mailbox/mail/mbx-alex/inbox/mbx-alex-t2) · [Agentic Inbox](https://github.com/cloudflare/agentic-inbox)
+登录页在桌面并排展示站点名称和表单，在手机上改为单栏。失败原因显示在表单内。邮箱顶栏的头像菜单按域名分组显示本人邮箱，并提供全部邮箱和独立的外部邮箱组。左侧保留写信、文件夹和标签，手机使用抽屉导航和悬浮写信按钮。
+
+打开邮件后，正文接替列表。工具栏可返回、打印纯文本、归档、移入垃圾邮件、删除、标记已读状态、移动文件夹和管理标签。更多菜单提供星标及可用的投递时间线。正文下方可回复或转发。顶栏九宫格展示 AI 状态，启用后可在侧栏总结当前邮件、提问、起草回复或写信。[参考收件箱](https://prastavna.github.io/cfw-mailbox/) · [参考阅读页](https://prastavna.github.io/cfw-mailbox/mail/mbx-alex/inbox/mbx-alex-t2) · [Agentic Inbox](https://github.com/cloudflare/agentic-inbox)
 
 浅色使用参考页的灰蓝画布 `#f6f8fc`、白色邮件表面、浅蓝写信按钮 `#c2e7ff` 和蓝色选中项 `#d3e3fd`。深色使用炭灰画布和深蓝选中项。模板样式随 Web 应用打包，支持浅色、深色和减少动态效果。认证、附件、收发信与邮箱权限继续由现有 Go API 和邮件服务处理，启用模板无需 Cloudflare 账户。
 
@@ -68,6 +70,8 @@ pnpm --dir apps/web run check
 ## cf-cloud 本地验证（2026-11-30）
 
 在隔离邮箱中，Chrome 和 Firefox 均验证了后台切换六套模板、刷新后保留选择、匿名登录页读取设置，以及普通邮箱账号写入设置返回 `403`。在 375、390、768、1440 和 2560 CSS 像素宽度下检查了登录、注册、个人中心和邮件阅读。使用带附件的合成收据验证顶栏搜索、折叠导航、从列表打开邮件、展开收件详情、下载附件并返回列表。
+
+`v1.3.30` 的登录、邮箱切换、阅读操作及 AI 验证见 [发布验证记录](RELEASE-1.3.30.md)。
 
 ## v1.3.25 验证记录
 
