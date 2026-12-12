@@ -40,9 +40,13 @@ flowchart LR
 | Dovecot | `deploy/dovecot` | IMAP、POP3、LMTP 和邮箱认证 |
 | Rspamd | `deploy/rspamd` | 垃圾邮件检查和 DKIM 签名 |
 
-v1.3.28 的 all-in-one 运行在 Debian 13。Postfix 3.11.8 使用 Debian 打包规则在 trixie 环境编译，仅安装邮件服务和 SQLite 映射包。构建同时验证 Debian 源包描述的 SHA-256、上游归档和发布者签名。Dovecot 2.4.5 沿用签名源码构建及低权限自测，Rspamd 4.3.1 和 Nginx 1.30.8 取自各自的签名稳定仓库。独立 Web 和 Gateway 镜像也使用 Nginx 1.30.8。[Postfix 构建脚本](../deploy/postfix/build-source.sh) · [Dovecot 构建说明](../deploy/dovecot/README.md)
+v1.3.31 的 all-in-one 运行在 Debian 13。Postfix 3.11.8 使用 Debian 打包规则在 trixie 环境编译，仅安装邮件服务和 SQLite 映射包。构建同时验证 Debian 源包描述的 SHA-256、上游归档和发布者签名。Dovecot 2.4.5 沿用签名源码构建及低权限自测，Rspamd 4.3.2 和 Nginx 1.30.9 取自各自的签名稳定仓库。独立 Web 和 Gateway 镜像也使用 Nginx 1.30.9。[Postfix 构建脚本](../deploy/postfix/build-source.sh) · [Dovecot 构建说明](../deploy/dovecot/README.md)
 
-构建链固定 Go 1.27.4、Rust 1.100.0、Node.js 26.13.1 LTS 和 pnpm 12.23.0。Operator 使用 Alpine 3.24.4，自动更新服务使用 Watchtower 1.24.1。SQLite 和 Maildir 沿用原格式，队列与回滚操作见[运维说明](OPERATIONS.md)。
+独立 Go API 和 Rust 代理使用 Alpine 3.25.0 运行镜像。拆分部署为 Postfix、Dovecot 和 Rspamd 分别传递所需配置。DKIM 同步进程使用私有临时文件，解码成功且内容非空后以 `root` 和签名服务组、`0640` 权限原子替换。Dovecot 随机值文件和包含该值的配置使用 `0600`。默认部署中各服务共享同一容器，仍须保护整个部署目录。
+
+发布工作流在检出前验证标签格式，按解析出的提交 SHA 运行后续任务。仅镜像任务可以写入 GHCR，仅发布任务可以写入仓库内容。正式 Operator 使用各架构已校验的静态 Manager 二进制，本地源码构建仍可独立执行。
+
+构建链固定 Go 1.27.5、Rust 1.100.1、Node.js 26.15.0 LTS 和 pnpm 12.29.0。Operator 使用 Alpine 3.25.0，自动更新服务使用 Watchtower 1.25.0。SQLite 和 Maildir 沿用原格式，队列与回滚操作见[运维说明](OPERATIONS.md)。
 
 ## 部署模式
 

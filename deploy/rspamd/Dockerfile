@@ -3,7 +3,7 @@
 FROM debian:trixie-slim
 ENV DEBIAN_FRONTEND=noninteractive
 ARG APP_VERSION="dev"
-ARG RSPAMD_VERSION="4.3.1-1~73b8fe1~trixie"
+ARG RSPAMD_VERSION="4.3.2-1~7198a00~trixie"
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean && \

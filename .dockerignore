@@ -6,6 +6,7 @@
 .idea
 .vscode
 
+.pnpm-store
 node_modules
 **/node_modules
 dist
@@ -30,6 +31,8 @@ maildata
 rspamd-dkim
 logs
 deploy/.env
+**/.initial-admin-password
+deploy/rspamd-cache
 deploy/data
 deploy/mail
 deploy/dkim

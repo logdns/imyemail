@@ -15,4 +15,5 @@ if id _rspamd >/dev/null 2>&1; then
 elif id rspamd >/dev/null 2>&1; then
   exec rspamd -f -u rspamd -g rspamd
 fi
-exec rspamd -f --insecure
+echo "Missing Rspamd service account" >&2
+exit 1

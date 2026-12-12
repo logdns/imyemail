@@ -152,8 +152,20 @@ def main():
         assert not cleared["apiKeySet"]
         assert docker("exec", name, "id", "-g", "postfix") == "103"
         assert docker("exec", name, "postconf", "-h", "mail_version") == "3.11.8"
-        assert docker("exec", name, "dpkg-query", "-W", "-f=${Version}", "nginx") == "1.30.8-1~trixie"
-        assert docker("exec", name, "dpkg-query", "-W", "-f=${Version}", "rspamd") == "4.3.1-1~73b8fe1~trixie"
+        assert docker("exec", name, "dpkg-query", "-W", "-f=${Version}", "nginx") == "1.30.9-1~trixie"
+        assert docker("exec", name, "dpkg-query", "-W", "-f=${Version}", "rspamd") == "4.3.2-1~7198a00~trixie"
+        for package, minimum in [("libssl3t64", "3.5.10-1~deb13u1"), ("libc6", "2.41-12+deb13u6")]:
+            installed = docker("exec", name, "dpkg-query", "-W", "-f=${Version}", package)
+            docker("exec", name, "dpkg", "--compare-versions", installed, "ge", minimum)
+        for path in ["/data/dovecot-auth-policy-nonce", "/etc/dovecot/dovecot.conf"]:
+            assert docker("exec", name, "stat", "-c", "%a", path) == "600"
+        docker("exec", name, "imyemail-rspamd-sync-dkim", "--once")
+        key = "/var/lib/rspamd/dkim/release.example.test.imyemail.key"
+        assert docker("exec", name, "stat", "-c", "%a:%U", key) == "640:root"
+        signer = docker("exec", name, "stat", "-c", "%G", key)
+        assert signer in ("_rspamd", "rspamd")
+        docker("exec", "-u", signer, name, "test", "-r", key)
+        docker("exec", "-u", signer, name, "test", "!", "-w", key)
         version = docker("exec", name, "dovecot", "--version")
         assert version.split()[0] == "2.4.5", version
         assert docker("exec", name, "doveconf", "-h", "dovecot_storage_version") == "2.4.5"
