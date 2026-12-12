@@ -7,7 +7,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     sh /build-postfix.sh
 
-FROM golang:1.27.4-trixie AS api-build
+FROM golang:1.27.5-trixie AS api-build
 WORKDIR /src/apps/api
 ARG GOPROXY="https://proxy.golang.org,direct"
 ENV GOPROXY=${GOPROXY}
@@ -24,11 +24,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       -ldflags "-s -w -X imyemail-api/internal/app.BuildVersion=${APP_VERSION} -X imyemail-api/internal/app.BuildCommit=${APP_COMMIT}" \
       -o /out/imyemail-api ./cmd/server
 
-FROM node:26.13.1-trixie-slim AS web-build
+FROM node:26.15.0-trixie-slim AS web-build
 WORKDIR /src
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
-RUN npm install --global pnpm@12.23.0
+RUN npm install --global pnpm@12.29.0
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter imyemail-web...
 COPY apps/web apps/web
@@ -58,8 +58,8 @@ RUN --network=none \
 FROM debian:trixie-slim
 ENV DEBIAN_FRONTEND=noninteractive
 ARG APP_VERSION="dev"
-ARG NGINX_VERSION="1.30.8-1~trixie"
-ARG RSPAMD_VERSION="4.3.1-1~73b8fe1~trixie"
+ARG NGINX_VERSION="1.30.9-1~trixie"
+ARG RSPAMD_VERSION="4.3.2-1~7198a00~trixie"
 COPY --from=dovecot-build /imyemail-dovecot.deb /tmp/imyemail-dovecot.deb
 COPY --from=postfix-build /out/ /tmp/postfix-packages/
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \

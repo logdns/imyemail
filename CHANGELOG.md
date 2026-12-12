@@ -2,6 +2,12 @@
 
 本文记录 `logdns/imyemail` 维护分支的主要用户可见变化。完整提交和构建产物见 [GitHub Releases](https://github.com/logdns/imyemail/releases)。
 
+## v1.3.31
+
+- 更新 Go 1.27.5、Rust 1.100.1、serde_json 1.0.157、Nginx 1.30.9 与 Debian 安全包，修复旧版审计报告的 Go、Rust、OpenSSL 和 glibc 问题。同步更新 Rspamd 4.3.2、Postfix 3.11.8-2、Watchtower 1.25.0 及 Web 依赖。
+- 拆分部署的邮件服务按需读取环境变量。DKIM 导出改为受限临时文件和原子替换，Rspamd 以服务账号运行。收紧 Dovecot 鉴权配置权限。
+- 限制发布任务写权限，以同一提交构建全部产物。Operator 直接使用对应架构的已校验 Manager。升级前检查 Postfix 队列并完整备份，使用 `sudo imyemail update` 同步更新编排。数据库和 Maildir 无需迁移。[验证范围和剩余公告](https://github.com/logdns/imyemail/blob/v1.3.31/docs/RELEASE-1.3.31.md)
+
 ## v1.3.30
 
 - 重做 `cf-cloud` 的登录页、按域名分组的头像邮箱菜单和单封邮件工具栏。阅读页可打印、归档、移动、管理标签和调整已读状态，从全部邮箱回复或转发时使用原邮件所属的本地邮箱。

@@ -68,7 +68,7 @@ updater
 - Dovecot
 - Rspamd
 
-v1.3.28 默认镜像在 Debian 13 上运行 Postfix 3.11.8、Dovecot 2.4.5、Rspamd 4.3.1 和 Nginx 1.30.8。拆分部署使用相同的协议组件版本，Operator 基于 Alpine 3.24.4，Watchtower 固定为 1.24.1。Postfix 和 Dovecot 在镜像内从校验过的源码构建。更新前请备份持久化数据并检查 Postfix 待投递队列，具体命令见[运维手册](../docs/OPERATIONS.md)。
+v1.3.31 默认镜像在 Debian 13 上运行 Postfix 3.11.8、Dovecot 2.4.5、Rspamd 4.3.2 和 Nginx 1.30.9。拆分部署使用相同的协议组件版本，Operator 基于 Alpine 3.25.0，Watchtower 固定为 1.25.0。Postfix 和 Dovecot 在镜像内从校验过的源码构建。更新前请备份持久化数据并检查 Postfix 待投递队列，具体命令见[运维手册](../docs/OPERATIONS.md)。
 
 常用命令：
 
@@ -267,6 +267,10 @@ IMYEMAIL_STATUS_WEBHOOK_ALLOW_PRIVATE_HOSTS=false
 ```
 
 事件先写入 SQLite outbox，再由后台 worker 投递；非 2xx 响应会按退避策略重试，最多 10 次。默认只允许公网 HTTPS，禁止重定向、URL 用户信息和私网/本机目标。只有可信内网或本地测试才应开启 `IMYEMAIL_STATUS_WEBHOOK_ALLOW_PRIVATE_HOSTS`。
+
+### 邮件服务环境变量
+
+v1.3.31 的拆分部署仅 API 读取完整 `.env`。Postfix 接收公网主机名和证书路径，Dovecot 接收证书、鉴权地址和 `IMYEMAIL_AUTH_POLICY_NONCE_FILE`，Rspamd 接收 `IMYEMAIL_DB_PATH`、`IMYEMAIL_RSPAMD_DKIM_DIR` 和 `IMYEMAIL_RSPAMD_DKIM_SYNC_SECONDS`。三者均可配置 `TZ`。在部署目录运行 Compose，使用其他工作目录时显式指定 `--env-file`。自定义插件需要的额外变量请在对应服务的 `environment` 中逐项配置。
 
 Split stack 使用 `docker-compose.stack.yml` 时，API 容器默认会把 `IMYEMAIL_SMTP_HOST` 覆盖为 `postfix`，让 Webmail 和 SMTP 提交都 relay 到 Postfix service。只有改用外部 SMTP 时才需要在 `.env` 明确填写 `IMYEMAIL_STACK_SMTP_HOST` / `IMYEMAIL_STACK_SMTP_PORT`。
 

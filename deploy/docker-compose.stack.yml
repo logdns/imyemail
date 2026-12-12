@@ -63,8 +63,9 @@ services:
 
   postfix:
     image: ${IMYEMAIL_POSTFIX_IMAGE:-ghcr.io/logdns/imyemail-postfix:latest}
-    env_file: .env
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      IMYEMAIL_PUBLIC_HOSTNAME: ${IMYEMAIL_PUBLIC_HOSTNAME:-mail.example.com}
       IMYEMAIL_TLS_CERT_FILE: /certificates/fullchain.pem
       IMYEMAIL_TLS_KEY_FILE: /certificates/privkey.pem
     volumes:
@@ -86,10 +87,11 @@ services:
 
   dovecot:
     image: ${IMYEMAIL_DOVECOT_IMAGE:-ghcr.io/logdns/imyemail-dovecot:latest}
-    env_file: .env
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       IMYEMAIL_TLS_CERT_FILE: /certificates/fullchain.pem
       IMYEMAIL_TLS_KEY_FILE: /certificates/privkey.pem
+      IMYEMAIL_AUTH_POLICY_NONCE_FILE: ${IMYEMAIL_AUTH_POLICY_NONCE_FILE:-/data/dovecot-auth-policy-nonce}
       IMYEMAIL_AUTH_POLICY_URL: http://api:8080/auth-policy
     volumes:
       - ./data:/data
@@ -109,7 +111,11 @@ services:
 
   rspamd:
     image: ${IMYEMAIL_RSPAMD_IMAGE:-ghcr.io/logdns/imyemail-rspamd:latest}
-    env_file: .env
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      IMYEMAIL_DB_PATH: ${IMYEMAIL_DB_PATH:-/data/imyemail.db}
+      IMYEMAIL_RSPAMD_DKIM_DIR: ${IMYEMAIL_RSPAMD_DKIM_DIR:-/var/lib/rspamd/dkim}
+      IMYEMAIL_RSPAMD_DKIM_SYNC_SECONDS: ${IMYEMAIL_RSPAMD_DKIM_SYNC_SECONDS:-60}
     volumes:
       - ./data:/data:ro
       - ./rspamd-cache:/var/lib/rspamd

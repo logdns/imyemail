@@ -34,15 +34,15 @@
 
 ### 工具准备与本地启动
 
-以下命令均从仓库根目录执行。使用 Node.js 26 LTS（附带 npm）、Go 1.27.4，以及 rustup；邮件容器验证还需要运行中的 Docker Engine、Compose 和 Buildx。版本来源为 [CI](../.github/workflows/ci.yml)、[Go 模块](../apps/api/go.mod)、[Web 包配置](../apps/web/package.json) 与 [Rust 工具链](../rust-toolchain.toml)。
+以下命令均从仓库根目录执行。使用 Node.js 26 LTS（附带 npm）、Go 1.27.5，以及 rustup；邮件容器验证还需要运行中的 Docker Engine、Compose 和 Buildx。版本来源为 [CI](../.github/workflows/ci.yml)、[Go 模块](../apps/api/go.mod)、[Web 包配置](../apps/web/package.json) 与 [Rust 工具链](../rust-toolchain.toml)。
 
 ```bash
-npm install --global pnpm@12.23.0
-rustup toolchain install 1.100.0 --profile minimal --component rustfmt --component clippy
+npm install --global pnpm@12.29.0
+rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
 pnpm install --frozen-lockfile --filter imyemail-web...
 ```
 
-不便全局安装 pnpm 时，可将下方命令的 `pnpm` 替换为 `npm exec --yes --package=pnpm@12.23.0 -- pnpm`。无需依赖本机是否预装 Corepack。仓库内 `cargo` 自动使用固定工具链，避免默认 Rust 低于两个 crate 的最低版本要求；工具链安装完成后再并行执行检查。
+不便全局安装 pnpm 时，可将下方命令的 `pnpm` 替换为 `npm exec --yes --package=pnpm@12.29.0 -- pnpm`。无需依赖本机是否预装 Corepack。仓库内 `cargo` 自动使用固定工具链，避免默认 Rust 低于两个 crate 的最低版本要求；工具链安装完成后再并行执行检查。
 
 分别在两个终端启动 API 与 Web：
 

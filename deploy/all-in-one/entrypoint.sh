@@ -31,10 +31,17 @@ fi
 
 AUTH_POLICY_NONCE_FILE="${IMYEMAIL_AUTH_POLICY_NONCE_FILE:-/data/dovecot-auth-policy-nonce}"
 mkdir -p "$(dirname "$AUTH_POLICY_NONCE_FILE")"
-if [ ! -s "$AUTH_POLICY_NONCE_FILE" ]; then
-  od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > "$AUTH_POLICY_NONCE_FILE"
+if [ -L "$AUTH_POLICY_NONCE_FILE" ] || { [ -e "$AUTH_POLICY_NONCE_FILE" ] && [ ! -f "$AUTH_POLICY_NONCE_FILE" ]; }; then
+  echo "Invalid auth policy nonce file" >&2
+  exit 1
 fi
-chmod 600 "$AUTH_POLICY_NONCE_FILE" 2>/dev/null || true
+if [ ! -s "$AUTH_POLICY_NONCE_FILE" ]; then
+  nonce_tmp=$(mktemp "${AUTH_POLICY_NONCE_FILE}.XXXXXXXX")
+  od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > "$nonce_tmp"
+  grep -Eq '^[0-9a-f]{64}$' "$nonce_tmp"
+  mv -fT "$nonce_tmp" "$AUTH_POLICY_NONCE_FILE"
+fi
+chmod 600 "$AUTH_POLICY_NONCE_FILE"
 AUTH_POLICY_HASH_NONCE="$(cat "$AUTH_POLICY_NONCE_FILE")"
 
 if [ ! -s "$IMYEMAIL_TLS_CERT_FILE" ] || [ ! -s "$IMYEMAIL_TLS_KEY_FILE" ]; then
@@ -68,6 +75,7 @@ postconf -e "milter_command_timeout = 10s"
 postconf -e "milter_content_timeout = 30s"
 sed -i "s#^ssl_server_cert_file = .*#ssl_server_cert_file = ${TLS_CERT}#" /etc/dovecot/dovecot.conf
 sed -i "s#^ssl_server_key_file = .*#ssl_server_key_file = ${TLS_KEY}#" /etc/dovecot/dovecot.conf
+chmod 0600 /etc/dovecot/dovecot.conf
 sed -i "s#^auth_policy_hash_nonce = .*#auth_policy_hash_nonce = ${AUTH_POLICY_HASH_NONCE}#" /etc/dovecot/dovecot.conf
 sed -i "s#^auth_policy_server_url = .*#auth_policy_server_url = ${IMYEMAIL_AUTH_POLICY_URL}#" /etc/dovecot/dovecot.conf
 

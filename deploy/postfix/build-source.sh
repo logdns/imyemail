@@ -2,7 +2,7 @@
 set -eu
 
 version=3.11.8
-revision=1
+revision=2
 pool=https://deb.debian.org/debian/pool/main/p/postfix
 upstream=https://postfix.mirrors.ovh.net/postfix-release
 name=postfix_${version}-${revision}
@@ -15,7 +15,7 @@ for file in "$name.dsc" "postfix_$version.orig.tar.gz" "postfix_$version.orig.ta
     curl -fsSL --retry 4 "$pool/$file" -o "$file"
 done
 # Pin the Debian packaging as well as the upstream archive referenced by the .dsc.
-echo "fd011547b9641d1efda3b4cde3522643ad5edeceaf541c2a7cfdff2ea6a29472  $name.dsc" | sha256sum -c -
+echo "43e1b1037265349f25ade21d0f1706d1149ea2a0ec23158fa2cfb9de91d5a0f2  $name.dsc" | sha256sum -c -
 echo "244bca208c86f678ad0a72ff1f744ec8ef922ccf3310851f6c992ff44bb5b4ff  postfix_$version.orig.tar.gz" | sha256sum -c -
 curl -fsSL --retry 4 "$upstream/wietse.pgp" -o release-key
 echo "f4f036962e3b4007b3489bb0388d427f4e42598d5ab4d5f1ec12405829495c88  release-key" | sha256sum -c -

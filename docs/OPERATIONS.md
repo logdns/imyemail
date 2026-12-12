@@ -69,6 +69,13 @@ sudo imyemail rollback
 
 `update` 的顺序是：在线备份 SQLite、保存当前镜像与 Compose、刷新内嵌部署文件、拉取和启动新版本、健康检查；启动或健康检查失败时会自动恢复上一次镜像与 Compose。`rollback` 只回滚最近一次更新保存的镜像，不回滚数据库内容。
 
+### v1.3.31 安全更新
+
+1. 暂停接收新投递，在部署目录用 `docker compose exec imyemail postqueue -p` 确认队列已排空。拆分部署将服务名换为 `postfix`。按下文做停机完整备份，另行保存自定义 Compose 和证书。容器重建会丢失容器内的待发队列。
+2. 默认安装执行 `sudo imyemail update`，同步更新 Manager、Compose 和服务镜像。仅通过后台换镜像时，旧 Compose 中的 Watchtower 版本会保留。拆分部署同时更新编排和各服务镜像，升级前核对自定义变量的传递范围。[拆分配置](../deploy/README.md#邮件服务环境变量)
+3. 运行 `sudo imyemail doctor`，检查网页登录、附件、SMTP 提交、IMAPS、POP3S 和收件端的 DKIM 校验结果。确认签名服务账号可读取私钥。自定义密钥目录需要支持设置属组、文件权限和同目录重命名。
+4. 需要回滚时先排空队列，再执行 `sudo imyemail rollback`。拆分部署恢复原编排和对应版本镜像。回滚到 v1.3.30 会恢复旧依赖和旧权限行为。SQLite、Maildir、证书与密钥继续使用现有数据，应用回滚不会还原这些文件。详见[发布验证](RELEASE-1.3.31.md)。
+
 ### cf-cloud 界面模板
 
 首次部署可设置 `IMYEMAIL_UI_TEMPLATE=cf-cloud`。已有站点在“系统设置 → 界面模板”选择并保存，数据库中的设置优先。回滚到 v1.3.28 或更早版本前，先保存该版本支持的模板。切换模板无需迁移 SQLite 或 Maildir。从 v1.3.30 回滚到 v1.3.29 可保留 cf-cloud 和现有 AI 配置，界面会恢复到旧版，短名遇到冲突时可使用完整邮箱地址。回滚前按上文保留备份并处理待投递队列。详见 [v1.3.30 发布验证](RELEASE-1.3.30.md)。
@@ -286,10 +293,10 @@ sudo imyemail uninstall --purge
 
 ```bash
 cd apps/manager
-cargo +1.100.0 fmt --check
-cargo +1.100.0 clippy --locked --all-targets --all-features -- -D warnings
-cargo +1.100.0 test --locked
-cargo +1.100.0 build --release --locked
+cargo +1.100.1 fmt --check
+cargo +1.100.1 clippy --locked --all-targets --all-features -- -D warnings
+cargo +1.100.1 test --locked
+cargo +1.100.1 build --release --locked
 ```
 
 本地构建产物位于 `apps/manager/target/release/imyemail`。正式 Release 由 GitHub Actions 分别生成 `imyemail-linux-amd64` 和 `imyemail-linux-arm64` 静态二进制。

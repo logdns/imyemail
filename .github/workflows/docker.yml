@@ -12,10 +12,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
-  packages: write
-  pull-requests: read
-  issues: read
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -25,24 +22,69 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  release:
+    name: Resolve release tag
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      release_url: ${{ steps.release.outputs.release_url }}
+    steps:
+      - name: Validate release tag
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release tag must match vX.Y.Z" >&2; exit 1; }
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.inputs.tag || github.ref_name }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Resolve tag version
+        id: release
+        env:
+          tag: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          version="${tag#v}"
+          repository_version="$(tr -d '[:space:]' < VERSION)"
+          [[ "${repository_version}" == "${version}" ]] || {
+            echo "VERSION (${repository_version}) does not match tag (${tag})" >&2
+            exit 1
+          }
+          release_url="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}"
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "tag=${tag}"
+            echo "version=${version}"
+            echo "release_url=${release_url}"
+          } >> "$GITHUB_OUTPUT"
+          echo "::notice::Docker release tag: ${tag}"
+
   checks:
+    needs: release
     name: Check web, APIs, and manager
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 12.23.0
+          version: 12.29.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26.13.1
+          node-version: 26.15.0
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
@@ -69,12 +111,13 @@ jobs:
 
       - name: Build web
         env:
-          VITE_APP_VERSION: ${{ github.event.inputs.tag || github.ref_name }}
-          VITE_RELEASE_URL: https://github.com/${{ github.repository }}/releases/tag/${{ github.event.inputs.tag || github.ref_name }}
-          VITE_ASSET_BASE: https://cdn.jsdelivr.net/gh/${{ github.repository }}@${{ github.event.inputs.tag || github.ref_name }}/apps/web/dist/
+          VITE_APP_VERSION: ${{ needs.release.outputs.tag }}
+          VITE_RELEASE_URL: https://github.com/${{ github.repository }}/releases/tag/${{ needs.release.outputs.tag }}
+          VITE_ASSET_BASE: https://cdn.jsdelivr.net/gh/${{ github.repository }}@${{ needs.release.outputs.tag }}/apps/web/dist/
         run: |
           pnpm --dir apps/web run build
           git diff --exit-code -- apps/web/dist
+          test -z "$(git ls-files --others --exclude-standard -- apps/web/dist)"
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -87,9 +130,9 @@ jobs:
         run: go test ./...
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: "1.100.0"
+          toolchain: "1.100.1"
           components: rustfmt, clippy
 
       - name: Check Rust API
@@ -112,41 +155,6 @@ jobs:
           for script in deploy/dovecot/build-source.sh deploy/dovecot/check-source.sh deploy/postfix/build-source.sh; do sh -n "$script" || exit 1; done
           python3 -m py_compile deploy/tests/check-mail-stack.py
 
-  release:
-    name: Resolve release tag
-    runs-on: ubuntu-latest
-    needs: checks
-    outputs:
-      tag: ${{ steps.release.outputs.tag }}
-      version: ${{ steps.release.outputs.version }}
-      release_url: ${{ steps.release.outputs.release_url }}
-    steps:
-      - name: Checkout release tag
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-          fetch-depth: 0
-
-      - name: Resolve tag version
-        id: release
-        shell: bash
-        run: |
-          tag="${{ github.event.inputs.tag || github.ref_name }}"
-          [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release tag must match vX.Y.Z" >&2; exit 1; }
-          version="${tag#v}"
-          repository_version="$(tr -d '[:space:]' < VERSION)"
-          [[ "${repository_version}" == "${version}" ]] || {
-            echo "VERSION (${repository_version}) does not match tag (${tag})" >&2
-            exit 1
-          }
-          release_url="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}"
-          {
-            echo "tag=${tag}"
-            echo "version=${version}"
-            echo "release_url=${release_url}"
-          } >> "$GITHUB_OUTPUT"
-          echo "::notice::Docker release tag: ${tag}"
-
   manager:
     name: Build manager ${{ matrix.arch }}
     needs:
@@ -167,15 +175,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
 
       - name: Install musl toolchain
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: "1.100.0"
+          toolchain: "1.100.1"
           targets: ${{ matrix.target }}
 
       - name: Build static manager
@@ -205,9 +214,12 @@ jobs:
           if-no-files-found: error
 
   docker:
+    permissions:
+      contents: read
+      packages: write
     name: Build and publish ${{ matrix.name }}
     runs-on: ubuntu-latest
-    needs: release
+    needs: [release, checks, manager]
     strategy:
       fail-fast: false
       matrix:
@@ -229,6 +241,7 @@ jobs:
             platforms: linux/amd64,linux/arm64
           - name: operator
             suffix: -operator
+            target: packaged
             context: .
             file: ./deploy/operator/Dockerfile
             platforms: linux/amd64,linux/arm64
@@ -257,7 +270,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+
+      - name: Download verified Manager binaries for Operator
+        if: matrix.name == 'operator'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: manager-*
+          path: manager-dist
+          merge-multiple: true
+
+      - name: Verify Operator inputs
+        if: matrix.name == 'operator'
+        working-directory: manager-dist
+        run: sha256sum --check --strict imyemail-linux-{amd64,arm64}.sha256
 
       - name: Setup QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -312,6 +339,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
           platforms: ${{ matrix.platforms }}
           push: true
           pull: true
@@ -339,6 +367,10 @@ jobs:
           echo "::notice::Published ${image} at digest ${{ steps.build.outputs.digest }}"
 
   github-release:
+    permissions:
+      contents: write
+      pull-requests: read
+      issues: read
     name: Create GitHub release
     runs-on: ubuntu-latest
     needs:
@@ -349,7 +381,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Download manager artifacts
@@ -358,6 +391,10 @@ jobs:
           pattern: manager-*
           path: manager-dist
           merge-multiple: true
+
+      - name: Verify Manager downloads
+        working-directory: manager-dist
+        run: sha256sum --check --strict imyemail-linux-{amd64,arm64}.sha256
 
       - name: Generate release notes
         env:
@@ -447,8 +484,8 @@ jobs:
           tag="${{ needs.release.outputs.tag }}"
           title="imyemail ${tag}"
           if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release upload "${tag}" manager-dist/* --clobber
             gh release edit "${tag}" --title "${title}" --notes-file release-notes.md --latest
           else
-            gh release create "${tag}" --verify-tag --title "${title}" --notes-file release-notes.md --latest
+            gh release create "${tag}" manager-dist/* --verify-tag --title "${title}" --notes-file release-notes.md --latest
           fi
-          gh release upload "${tag}" manager-dist/* --clobber
